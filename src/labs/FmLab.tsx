@@ -26,10 +26,6 @@ import {
   VideoTransmissionStageCard,
   type LabInputSource,
 } from '../components/MediaInputPanel';
-import {
-  PerformanceAnalysisPanel,
-  type PerformanceExtraMetric,
-} from '../components/PerformanceAnalysisPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
 import { PmFmComparisonPanel } from '../components/PmFmComparisonPanel';
 import { TestReportPanel } from '../components/TestReportPanel';
@@ -44,7 +40,6 @@ import {
   type CtMessageConfig,
 } from '../dsp/ctMessageAdapter';
 import type { LabTestReportRow } from '../dsp/dsbScTests';
-import type { PerformanceTableRow } from '../dsp/performance';
 import {
   simulateFm,
   simulateFmAudioPlayback,
@@ -126,7 +121,7 @@ const DEFAULT_ARMSTRONG_DESIGN: ArmstrongDesignInput = {
   n2: 10,
 };
 
-type FmViewTab = 'tx' | 'spectrum' | 'arch' | 'channel' | 'rx' | 'performance' | 'compare';
+type FmViewTab = 'tx' | 'spectrum' | 'arch' | 'channel' | 'rx' | 'compare';
 
 function toDbArray(arr: Float64Array): number[] {
   return Array.from(arr, (v) => 20 * Math.log10(Math.max(v, 1e-6)));
@@ -1483,7 +1478,6 @@ export function FmLab() {
                   { id: 'arch', label: 'VCO & Armstrong (96 MHz)', Icon: Cpu },
                   { id: 'channel', label: 'Channel', Icon: Activity },
                   { id: 'rx', label: 'Receiver & 4 Detectors', Icon: Activity },
-                  { id: 'performance', label: 'Performance Analysis', Icon: ClipboardCheck },
                   { id: 'compare', label: 'PM vs FM', Icon: GitCompare },
                 ] as { id: FmViewTab; label: string; Icon: typeof Radio }[]
               ).map(({ id, label, Icon }) => (
@@ -2206,107 +2200,6 @@ export function FmLab() {
                 </table>
               </div>
             </div>
-          )}
-
-          {/* Performance Analysis View */}
-          {viewTab === 'performance' && (
-            <PerformanceAnalysisPanel
-              title="08. Performance Analysis — FM Link, Detector Linearity & Fidelity"
-              t={sim.t}
-              originalSignal={sim.message}
-              recoveredSignal={sim.recoveredMessage}
-              originalLabel="Original Message m(t)"
-              recoveredLabel={`Recovered (${params.activeDetector.toUpperCase()} Detector)`}
-              transmittedPowerW={sim.metrics.transmittedPowerW}
-              receivedPowerW={sim.metrics.receivedPowerW}
-              noisePowerW={sim.metrics.noisePowerW}
-              channelSnrDb={sim.metrics.measuredChannelSnrDb}
-              theoreticalBandwidthHz={sim.metrics.carsonBandwidthHz}
-              measuredBandwidthHz={sim.metrics.measuredBandwidthHz}
-              extraMetrics={(() => {
-                const list: PerformanceExtraMetric[] = [
-                  {
-                    label: 'Peak Freq Dev Δf',
-                    value: `${sim.metrics.peakFrequencyDeviationHz.toFixed(1)} Hz`,
-                    sublabel: `βf = ${sim.metrics.fmModulationIndex.toFixed(3)}, D = ${sim.metrics.deviationRatioD.toFixed(3)}`,
-                  },
-                  {
-                    label: 'Carson Bandwidth B_FM',
-                    value: `${sim.metrics.carsonBandwidthHz.toFixed(1)} Hz`,
-                    sublabel: `${sim.metrics.significantSidebandPairs} sideband pairs`,
-                  },
-                  {
-                    label: 'Active FM Detector',
-                    value: params.activeDetector.toUpperCase(),
-                    sublabel: `PLL ${sim.metrics.pllLocked ? 'Locked' : 'Unlocked'}`,
-                  },
-                  {
-                    label: 'Limiter Envelope Var',
-                    value: `${sim.metrics.envelopeAfterLimiterVarPct.toFixed(2)}%`,
-                    sublabel: `Pre-limiter ${sim.metrics.envelopeBeforeLimiterVarPct.toFixed(2)}%`,
-                  },
-                ];
-                if (inputSource === 'audio' && audioPlayback) {
-                  list.push({
-                    label: 'Audio Playback SNR',
-                    value: `${audioPlayback.outputSnrDb.toFixed(2)} dB`,
-                    sublabel: `ρ = ${audioPlayback.correlation.toFixed(4)}`,
-                  });
-                }
-                if (inputSource === 'video' && videoFrameResult) {
-                  list.push({
-                    label: 'Video Frame PSNR',
-                    value: `${videoFrameResult.psnrDb.toFixed(2)} dB`,
-                    sublabel: `ρ = ${videoFrameResult.correlation.toFixed(4)}`,
-                  });
-                }
-                return list;
-              })()}
-              tableRows={(() => {
-                const rows: PerformanceTableRow[] = [
-                  {
-                    parameter: 'Carson Bandwidth B_FM = 2(Δf + W)',
-                    measured: sim.metrics.measuredBandwidthHz.toFixed(1),
-                    expected: sim.metrics.carsonBandwidthHz.toFixed(1),
-                    unit: 'Hz',
-                    notes: `βf = ${sim.metrics.fmModulationIndex.toFixed(3)}, D = ${sim.metrics.deviationRatioD.toFixed(3)}`,
-                  },
-                  {
-                    parameter: 'Amplitude Limiter Noise Stripping',
-                    measured: `${sim.metrics.envelopeBeforeLimiterVarPct.toFixed(2)}% → ${sim.metrics.envelopeAfterLimiterVarPct.toFixed(2)}%`,
-                    expected: '< 2% post-limiter',
-                    unit: '% var',
-                    notes: params.limiterEnabled ? 'Hard limiter suppresses AM envelope noise' : 'Limiter bypassed',
-                  },
-                  ...sim.detectorComparison.map((d) => ({
-                    parameter: `${d.label}${d.detector === params.activeDetector ? ' (Active)' : ''}`,
-                    measured: `${d.outputSnrDb.toFixed(2)} dB / THD ${d.thdPct.toFixed(2)}%`,
-                    expected: 'Low THD, High SNR',
-                    unit: 'dB / %',
-                    notes: `RMSE = ${d.rmseV.toFixed(4)} V, ρ = ${d.correlation.toFixed(5)}`,
-                  })),
-                ];
-                if (inputSource === 'audio' && audioPlayback) {
-                  rows.push({
-                    parameter: 'Full Audio Clip Output SNR',
-                    measured: audioPlayback.outputSnrDb.toFixed(2),
-                    expected: 'High fidelity audio',
-                    unit: 'dB',
-                    notes: `RMSE = ${audioPlayback.rmse.toFixed(4)} V, ρ = ${audioPlayback.correlation.toFixed(4)}`,
-                  });
-                }
-                if (inputSource === 'video' && videoFrameResult) {
-                  rows.push({
-                    parameter: 'Reconstructed Video Frame PSNR',
-                    measured: videoFrameResult.psnrDb.toFixed(2),
-                    expected: '> 25 dB',
-                    unit: 'dB',
-                    notes: `Pixel MSE = ${videoFrameResult.mse.toExponential(3)}, ρ = ${videoFrameResult.correlation.toFixed(4)}`,
-                  });
-                }
-                return rows;
-              })()}
-            />
           )}
 
           {/* PM vs FM Comparison */}

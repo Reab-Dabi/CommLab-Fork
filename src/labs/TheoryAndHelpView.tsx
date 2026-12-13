@@ -113,26 +113,25 @@ export function TheoryAndHelpView() {
           </div>
         </section>
 
-        {/* 4. 08. Performance Analysis */}
+        {/* 4. End-to-End Link Verification & Parallel AM Flow */}
         <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-6">
           <div className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-            4. 08. Quantitative Performance Analysis
+            4. AM Parallel Sampling &amp; Automated Verification
           </div>
           <h2 className="text-base font-semibold text-slate-900">
-            SNR, Error Waveform e(t), MSE, RMSE, Correlation &amp; Measurement Tables
+            Signal Flow Isolation &amp; Mathematical Accuracy Checks
           </h2>
           <div className="space-y-2.5 text-xs">
             <div className="rounded border border-slate-200 bg-slate-50 p-3 font-mono text-slate-900 space-y-1">
-              <div>Error Waveform: e(t) = m̂(t) − m(t)</div>
-              <div>MSE = (1/N) Σ e²[n]   |   RMSE = √MSE</div>
-              <div>Output SNR = 10 log10(P_orig / MSE) dB</div>
-              <div>Correlation ρ = cov(m, m̂) / (σ_m · σ_m̂)</div>
-              <div>Video PSNR = 10 log10(255² / MSE_pixel) dB</div>
+              <div>AM Flow: m(t) → TX s_tx(t) → [Channel → Receiver] &amp; [Parallel Sampling]</div>
+              <div>Nyquist Criterion: fs ≥ 2·(fc + W),  fN = fs/2,  Ts = 1/fs</div>
+              <div>Error Metrics: e(t) = m̂(t) − m(t),  RMSE = √mean(e²),  ρ = corr(m, m̂)</div>
             </div>
             <p className="text-slate-600 leading-relaxed">
-              Every laboratory features a Performance Analysis view displaying TX/RX/Noise power
-              budgets, occupied vs. theoretical bandwidth, sample-by-sample error plots, and
-              automated verification suites validating equations directly against the DSP engines.
+              In the AM Laboratory, the Sampling System operates on an isolated parallel analysis
+              branch directly off the transmitter output so changing or stopping sampling never
+              interrupts the main Communication Channel or Receiver. Every laboratory includes
+              built-in automated verification suites validating DSP engines against closed-form theory.
             </p>
           </div>
         </section>

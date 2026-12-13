@@ -508,6 +508,7 @@ async function runChunkedComplexEnvelopeSuperhet(
     const nbEnabled = Boolean(params.channelMode === 'impaired' && params.narrowbandInterfererEnabled);
     const nbDeltaHz = (params.narrowbandFreqHz ?? plan.rfFreqHz + 250) - plan.rfFreqHz;
     const nbAmp = Math.max(0, params.narrowbandAmplitude ?? 0.4);
+    const nbPhaseRad = ((params.narrowbandPhaseDeg ?? 0) * Math.PI) / 180;
 
     for (let i = 0; i < len; i++) {
       let nTotalI = 0;
@@ -539,7 +540,7 @@ async function runChunkedComplexEnvelopeSuperhet(
         }
       }
       if (nbEnabled) {
-        const ang = 2 * Math.PI * nbDeltaHz * ((start + i) * dt);
+        const ang = 2 * Math.PI * nbDeltaHz * ((start + i) * dt) + nbPhaseRad;
         nTotalI += nbAmp * Math.cos(ang);
         nTotalQ += nbAmp * Math.sin(ang);
       }

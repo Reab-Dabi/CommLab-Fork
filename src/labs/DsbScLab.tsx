@@ -22,13 +22,8 @@ import {
   VideoTransmissionStageCard,
   type LabInputSource,
 } from '../components/MediaInputPanel';
-import {
-  PerformanceAnalysisPanel,
-  type PerformanceExtraMetric,
-} from '../components/PerformanceAnalysisPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
 import { TestReportPanel } from '../components/TestReportPanel';
-import type { PerformanceTableRow } from '../dsp/performance';
 import {
   DEFAULT_CT_MESSAGE_CONFIG,
   generateCtMessageSamples,
@@ -105,7 +100,6 @@ type DsbViewTab =
   | 'tx-spectrum'
   | 'channel-rx'
   | 'carrier-recovery'
-  | 'performance'
   | 'all-plots';
 type DsbSinglePlotKey =
   | 'overlay'
@@ -1170,7 +1164,6 @@ export function DsbScLab() {
                 { id: 'tx-spectrum', label: 'Transmitter & Spectrum' },
                 { id: 'channel-rx', label: 'Channel & Receiver' },
                 { id: 'carrier-recovery', label: 'Carrier Recovery' },
-                { id: 'performance', label: 'Performance Analysis' },
                 { id: 'all-plots', label: 'Plot Inspector (10)' },
               ] as { id: DsbViewTab; label: string }[]
             ).map((tab) => (
@@ -1968,115 +1961,7 @@ export function DsbScLab() {
             </div>
           )}
 
-          {/* Tab 4: 08. Performance Analysis */}
-          {activeTab === 'performance' && (
-            <PerformanceAnalysisPanel
-              title="08. Performance Analysis — DSB-SC Fidelity, Error Waveform & Link Budget"
-              t={sim.t}
-              originalSignal={sim.message}
-              recoveredSignal={sim.recoveredMessage}
-              originalLabel="Original Message m(t)"
-              recoveredLabel="Coherently Recovered m̂(t)"
-              transmittedPowerW={metrics.measuredTxPowerW}
-              receivedPowerW={metrics.receivedPowerW}
-              noisePowerW={metrics.noisePowerW}
-              channelSnrDb={metrics.channelSnrDb}
-              theoreticalBandwidthHz={metrics.transmittedBandwidthHz}
-              measuredBandwidthHz={metrics.measuredBandwidthHz}
-              extraMetrics={(() => {
-                const list: PerformanceExtraMetric[] = [
-                  {
-                    label: 'Carrier Suppression',
-                    value: `${metrics.carrierSuppressionDb.toFixed(1)} dB`,
-                    sublabel: `Residual ${metrics.residualCarrierV.toExponential(1)} V`,
-                  },
-                  {
-                    label: 'Phase Scale cos(φ)',
-                    value: metrics.theoreticalPhaseScale.toFixed(3),
-                    sublabel: `LO error ${params.loPhaseErrorDeg}°`,
-                  },
-                  {
-                    label: 'Costas Settled Error',
-                    value: `${metrics.costasFinalPhaseErrDeg.toFixed(2)}°`,
-                    sublabel: `Squaring ÷2: ${metrics.squaringRecoveredFreqHz.toFixed(1)} Hz`,
-                  },
-                  {
-                    label: 'Amplitude Error',
-                    value: `${metrics.recoveryAmplitudeErrorPct.toFixed(2)}%`,
-                    sublabel: `${metrics.recoveryAmplitudeErrorV.toFixed(4)} V`,
-                  },
-                ];
-                if (inputSource === 'audio' && audioPlaybackResult) {
-                  list.push({
-                    label: 'Audio Playback SNR',
-                    value: `${audioPlaybackResult.outputSnrDb.toFixed(2)} dB`,
-                    sublabel: `ρ = ${audioPlaybackResult.correlation.toFixed(4)}`,
-                  });
-                }
-                if (inputSource === 'video' && videoFrameResult) {
-                  list.push({
-                    label: 'Video Frame PSNR',
-                    value: `${videoFrameResult.psnrDb.toFixed(2)} dB`,
-                    sublabel: `ρ = ${videoFrameResult.correlation.toFixed(4)}`,
-                  });
-                }
-                return list;
-              })()}
-              tableRows={(() => {
-                const rows: PerformanceTableRow[] = [
-                  {
-                    parameter: 'Carrier Suppression Ratio',
-                    measured: metrics.carrierSuppressionDb.toFixed(2),
-                    expected: '> 40 dB (suppressed)',
-                    unit: 'dB',
-                    notes: `Residual tone at fc = ${metrics.residualCarrierV.toExponential(2)} V`,
-                  },
-                  {
-                    parameter: 'DSB-SC Sideband Peaks (LSB / USB)',
-                    measured: `${metrics.measuredLsbPeakV.toFixed(4)} / ${metrics.measuredUsbPeakV.toFixed(4)}`,
-                    expected: 'Balanced symmetric sidebands',
-                    unit: 'V',
-                    notes: `Bands [${metrics.lsbRangeHz[0].toFixed(0)}–${metrics.lsbRangeHz[1].toFixed(0)}] & [${metrics.usbRangeHz[0].toFixed(0)}–${metrics.usbRangeHz[1].toFixed(0)}] Hz`,
-                  },
-                  {
-                    parameter: 'Coherent Phase Scale cos(φ)',
-                    measured: metrics.theoreticalPhaseScale.toFixed(4),
-                    expected: '1.0000 (φ = 0°)',
-                    unit: '—',
-                    notes: `Receiver LO error φ = ${params.loPhaseErrorDeg}°, Δf = ${params.loFreqOffsetHz} Hz`,
-                  },
-                  {
-                    parameter: 'Costas Loop Final Phase Error',
-                    measured: metrics.costasFinalPhaseErrDeg.toFixed(2),
-                    expected: '→ 0°',
-                    unit: 'deg',
-                    notes: `Init ${params.costasInitPhaseDeg}°, loop gain ${params.costasLoopGain.toFixed(1)}×`,
-                  },
-                ];
-                if (inputSource === 'audio' && audioPlaybackResult) {
-                  rows.push({
-                    parameter: 'Full Audio Clip Output SNR',
-                    measured: audioPlaybackResult.outputSnrDb.toFixed(2),
-                    expected: 'High fidelity audio',
-                    unit: 'dB',
-                    notes: `RMSE = ${audioPlaybackResult.rmse.toFixed(4)} V, ρ = ${audioPlaybackResult.correlation.toFixed(4)}`,
-                  });
-                }
-                if (inputSource === 'video' && videoFrameResult) {
-                  rows.push({
-                    parameter: 'Reconstructed Video Frame PSNR',
-                    measured: videoFrameResult.psnrDb.toFixed(2),
-                    expected: '> 25 dB',
-                    unit: 'dB',
-                    notes: `Pixel MSE = ${videoFrameResult.mse.toExponential(3)}, ρ = ${videoFrameResult.correlation.toFixed(4)}`,
-                  });
-                }
-                return rows;
-              })()}
-            />
-          )}
-
-          {/* Tab 5: Selectable Inspector for All 10 Required Plots */}
+          {/* Tab 4: Selectable Inspector for All 10 Required Plots */}
           {activeTab === 'all-plots' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3">

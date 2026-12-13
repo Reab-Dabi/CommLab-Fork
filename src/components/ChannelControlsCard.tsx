@@ -58,6 +58,8 @@ export interface ChannelControlsCardProps {
   narrowbandFreqMaxHz?: number;
   narrowbandAmplitude?: number;
   onNarrowbandAmplitudeChange?: (amp: number) => void;
+  narrowbandPhaseDeg?: number;
+  onNarrowbandPhaseDegChange?: (deg: number) => void;
 }
 
 export function ChannelControlsCard({
@@ -116,6 +118,8 @@ export function ChannelControlsCard({
   narrowbandFreqMaxHz = 4000,
   narrowbandAmplitude = 0.35,
   onNarrowbandAmplitudeChange,
+  narrowbandPhaseDeg = 0,
+  onNarrowbandPhaseDegChange,
 }: ChannelControlsCardProps) {
   const isIdeal = channelMode === 'ideal';
   const thermalPowerW = BOLTZMANN_K * Math.max(1, temperatureK) * Math.max(1, noiseBandwidthHz);
@@ -391,6 +395,18 @@ export function ChannelControlsCard({
                       unit="V"
                       decimals={2}
                       onChange={onNarrowbandAmplitudeChange}
+                    />
+                  )}
+                  {onNarrowbandPhaseDegChange && (
+                    <ControlSlider
+                      label="Interferer Phase (φ_int)"
+                      value={narrowbandPhaseDeg}
+                      min={-180}
+                      max={180}
+                      step={15}
+                      unit="deg"
+                      decimals={0}
+                      onChange={onNarrowbandPhaseDegChange}
                     />
                   )}
                 </div>

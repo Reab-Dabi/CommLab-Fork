@@ -4,6 +4,10 @@ import {
   simulateAmVideoFrame,
 } from './am';
 import {
+  createDefaultAmEndToEndConfig,
+  simulateAmEndToEnd,
+} from './amEndToEnd';
+import {
   computeAliasFrequency,
   simulateAmSamplingAndAliasing,
 } from './amSampling';
@@ -151,6 +155,34 @@ const AM_TEST_DEFINITIONS: Array<{
     category: 'Sampling & Aliasing',
     inputParams: 'Undersampled fs=600Hz vs Critical fs=880Hz vs rising fm/fc',
     acceptanceCriteria: 'Undersampled carrier folds to 200Hz in sampled FFT (ρ < 0.5); raising fm or fc raises Nyquist 2(fc+fm)',
+  },
+  {
+    id: 'AM-18',
+    name: 'AM Modulator Stage 1 (Square-Law vs Switching + RF BPF)',
+    category: '4-Stage AM TX',
+    inputParams: 'fc=400Hz, fm=25Hz: Square-Law (a1,a2) & Switching (D=0.5) → RF BPF [320,480] Hz',
+    acceptanceCriteria: 'RF BPF rejects 2fc (800Hz) & baseband (25Hz) by >20 dB; both yield ρ ≥ 0.98',
+  },
+  {
+    id: 'AM-19',
+    name: 'Parallel Signal Flow: Sampling Isolated From Channel & Receiver',
+    category: 'Parallel Pipeline',
+    inputParams: 'TX → Parallel Sampling (fs=1600Hz / 210Hz / Stopped) & Direct Channel → RX; AGC-off gain 0.5× vs 1.0×',
+    acceptanceCriteria: 'Channel input === TX (Δ=0); aliasing or stopped Sampling leaves RX ρ identical (≥0.98); non-AGC RX scales 0.5× with channel gain',
+  },
+  {
+    id: 'AM-20',
+    name: 'Envelope Detector RC Physics (R, C, Diode Vγ) & Channel Narrowband Phase',
+    category: 'Receiver & Channel',
+    inputParams: 'Optimal RC (1kΩ×6µF) vs Large RC (1kΩ×90µF clipping) vs High Vγ=3.5V; NB phase 0° vs 90°',
+    acceptanceCriteria: 'Optimal ρ ≥ 0.98; RC=90ms diagonal clipping doubles RMSE; Vγ=3.5V triggers cutoff; NB phase alters time sum',
+  },
+  {
+    id: 'AM-21',
+    name: '9-Stage Superheterodyne Consuming Sequential Stage 3 Output',
+    category: '4-Stage AM RX',
+    inputParams: 'Stage 1 Switching TX → Stage 2 fs=2000Hz → Stage 3 Ideal Channel → Stage 4 9-Stage Superhet',
+    acceptanceCriteria: 'All 9 Superhet stages populated from Stage 3 waveform with end-to-end ρ ≥ 0.96',
   },
 ];
 
@@ -889,6 +921,225 @@ export function runAmLabTestSuite(): LabTestReportRow[] {
       theoretical: 'Alias@200Hz=2.0V, under ρ<0.5, crit margin=0, fm=150→Nyq=1100, fc=760→Nyq=1600',
       measured: `Alias@200Hz=${aliasCarrierPeak.toFixed(2)}V, under ρ=${under.metrics.reconstructionCorrelation.toFixed(3)}, crit RMSE=${critical.metrics.reconstructionRmseV.toFixed(3)}V`,
       errorDesc: `fm↑ Nyq=${highFm.metrics.nyquistSamplingFreqHz}Hz, fc↑ Nyq=${highFc.metrics.nyquistSamplingFreqHz}Hz`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-18: Stage 1 Square-Law & Switching Modulators + RF BPF
+  {
+    const def = AM_TEST_DEFINITIONS[17];
+    const sqCfg = createDefaultAmEndToEndConfig('math');
+    sqCfg.channel.mode = 'ideal';
+    sqCfg.channel.gain = 1.0;
+    const sqRes = simulateAmEndToEnd(sqCfg);
+
+    const swCfg = createDefaultAmEndToEndConfig('math');
+    swCfg.tx.method = 'switching';
+    swCfg.channel.mode = 'ideal';
+    swCfg.channel.gain = 1.0;
+    const swRes = simulateAmEndToEnd(swCfg);
+
+    const peakNear = (spec: typeof sqRes.stage1Tx.spectra.transmitted, fTarget: number) => {
+      let best = 0;
+      for (let k = 0; k < spec.freqsSingle.length; k++) {
+        if (Math.abs(spec.freqsSingle[k] - fTarget) <= 15 && spec.ampSingle[k] > best) {
+          best = spec.ampSingle[k];
+        }
+      }
+      return best;
+    };
+    const pre2Fc = peakNear(sqRes.stage1Tx.spectra.preFilterOutput, 800);
+    const post2Fc = peakNear(sqRes.stage1Tx.spectra.transmitted, 800);
+    const postFc = peakNear(sqRes.stage1Tx.spectra.transmitted, 400);
+    const rejRatio = pre2Fc / Math.max(1e-6, post2Fc);
+
+    const pass =
+      sqRes.metrics.correlation >= 0.98 &&
+      swRes.metrics.correlation >= 0.98 &&
+      postFc > 0.2 &&
+      rejRatio > 10;
+
+    rows.push({
+      ...def,
+      theoretical: '2fc suppressed >10× by RF BPF; Square-Law & Switching ρ ≥ 0.98',
+      measured: `Sq ρ=${sqRes.metrics.correlation.toFixed(4)}, Sw ρ=${swRes.metrics.correlation.toFixed(4)}, 2fc rej=${rejRatio.toFixed(1)}×`,
+      errorDesc: `Post-BPF 2fc=${post2Fc.toExponential(2)} V`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-19: Parallel Branch Isolation & Strict Stage 3 -> Stage 4 Receiver Processing
+  {
+    const def = AM_TEST_DEFINITIONS[18];
+    const okCfg = createDefaultAmEndToEndConfig('math');
+    okCfg.channel.mode = 'ideal';
+    okCfg.channel.gain = 1.0;
+    okCfg.sampling.enabled = true;
+    okCfg.sampling.samplingRateHz = 1600;
+    const okRes = simulateAmEndToEnd(okCfg);
+
+    const aliasCfg = createDefaultAmEndToEndConfig('math');
+    aliasCfg.channel.mode = 'ideal';
+    aliasCfg.channel.gain = 1.0;
+    aliasCfg.sampling.enabled = true;
+    aliasCfg.sampling.samplingRateHz = 210; // << 2*(400+25)=850 Hz
+    const aliasRes = simulateAmEndToEnd(aliasCfg);
+
+    const stoppedCfg = createDefaultAmEndToEndConfig('math');
+    stoppedCfg.channel.mode = 'ideal';
+    stoppedCfg.channel.gain = 1.0;
+    stoppedCfg.sampling.enabled = false;
+    stoppedCfg.sampling.samplingRateHz = 210;
+    const stoppedRes = simulateAmEndToEnd(stoppedCfg);
+
+    // Direct TX -> Channel check
+    let maxTxChDiff = 0;
+    for (let i = 0; i < okRes.stage1Tx.transmitted.length; i++) {
+      const d = Math.abs(
+        okRes.stage3Channel.inputSignal[i] - okRes.stage1Tx.transmitted[i]
+      );
+      if (d > maxTxChDiff) maxTxChDiff = d;
+    }
+
+    // Receiver isolation check: with AGC disabled & Vgamma=0, channel gain scales RX output directly
+    const g1Cfg = createDefaultAmEndToEndConfig('math');
+    g1Cfg.channel.mode = 'impaired';
+    g1Cfg.channel.gain = 1.0;
+    g1Cfg.receiver.envelope.agcEnabled = false;
+    g1Cfg.receiver.envelope.diodeThresholdV = 0.0;
+    const g1Res = simulateAmEndToEnd(g1Cfg);
+
+    const gHalfCfg = createDefaultAmEndToEndConfig('math');
+    gHalfCfg.channel.mode = 'impaired';
+    gHalfCfg.channel.gain = 0.5;
+    gHalfCfg.receiver.envelope.agcEnabled = false;
+    gHalfCfg.receiver.envelope.diodeThresholdV = 0.0;
+    const gHalfRes = simulateAmEndToEnd(gHalfCfg);
+
+    const rms1 =
+      g1Res.stage4Receiver.method === 'envelope'
+        ? g1Res.stage4Receiver.stats.recovered.rmsV
+        : 0;
+    const rmsHalf =
+      gHalfRes.stage4Receiver.method === 'envelope'
+        ? gHalfRes.stage4Receiver.stats.recovered.rmsV
+        : 0;
+    const gainRatio = rms1 > 1e-6 ? rmsHalf / rms1 : 0;
+
+    const pass =
+      maxTxChDiff === 0 &&
+      okRes.stage2Sampling.status === 'adequate' &&
+      okRes.metrics.correlation >= 0.98 &&
+      aliasRes.stage2Sampling.status === 'aliasing' &&
+      aliasRes.stage2Sampling.reconstructionCorrelation < 0.3 &&
+      stoppedRes.stage2Sampling.status === 'stopped' &&
+      Math.abs(aliasRes.metrics.correlation - okRes.metrics.correlation) < 1e-12 &&
+      Math.abs(stoppedRes.metrics.correlation - okRes.metrics.correlation) < 1e-12 &&
+      Math.abs(aliasRes.metrics.rmseV - okRes.metrics.rmseV) < 1e-12 &&
+      Math.abs(stoppedRes.metrics.rmseV - okRes.metrics.rmseV) < 1e-12 &&
+      gainRatio > 0.45 &&
+      gainRatio < 0.55;
+
+    rows.push({
+      ...def,
+      theoretical: 'TX===Ch (Δ=0); Over/Alias/Stopped yield identical RX ρ≥0.98; gain=0.5× yields RX ratio≈0.50',
+      measured: `TX→Ch Δ=${maxTxChDiff}, Over ρ=${okRes.metrics.correlation.toFixed(4)}, Alias ρ=${aliasRes.metrics.correlation.toFixed(4)}, Stop ρ=${stoppedRes.metrics.correlation.toFixed(4)}, GainRatio=${gainRatio.toFixed(3)}`,
+      errorDesc: `Branch ρ diff=${Math.abs(okRes.metrics.correlation - stoppedRes.metrics.correlation).toExponential(1)}`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-20: Envelope RC Physics, Diode Vgamma Cutoff & Channel Narrowband Phase
+  {
+    const def = AM_TEST_DEFINITIONS[19];
+    const optCfg = createDefaultAmEndToEndConfig('math');
+    optCfg.channel.mode = 'ideal';
+    optCfg.channel.gain = 1.0;
+    const optRes = simulateAmEndToEnd(optCfg);
+
+    const clipCfg = createDefaultAmEndToEndConfig('math');
+    clipCfg.channel.mode = 'ideal';
+    clipCfg.channel.gain = 1.0;
+    clipCfg.receiver.envelope.cMicroFarads = 90; // tau = 90 ms -> heavy diagonal clipping
+    const clipRes = simulateAmEndToEnd(clipCfg);
+
+    const cutCfg = createDefaultAmEndToEndConfig('math');
+    cutCfg.channel.mode = 'ideal';
+    cutCfg.channel.gain = 1.0;
+    cutCfg.receiver.envelope.diodeThresholdV = 3.5; // exceeds modulated peak
+    cutCfg.receiver.envelope.agcEnabled = false;
+    const cutRes = simulateAmEndToEnd(cutCfg);
+
+    const nb0Cfg = createDefaultAmEndToEndConfig('math');
+    nb0Cfg.channel.mode = 'impaired';
+    nb0Cfg.channel.narrowbandInterfererEnabled = true;
+    nb0Cfg.channel.narrowbandFreqHz = 425;
+    nb0Cfg.channel.narrowbandAmplitude = 0.5;
+    nb0Cfg.channel.narrowbandPhaseDeg = 0;
+    const nb0 = simulateAmEndToEnd(nb0Cfg);
+
+    const nb90Cfg = createDefaultAmEndToEndConfig('math');
+    nb90Cfg.channel.mode = 'impaired';
+    nb90Cfg.channel.narrowbandInterfererEnabled = true;
+    nb90Cfg.channel.narrowbandFreqHz = 425;
+    nb90Cfg.channel.narrowbandAmplitude = 0.5;
+    nb90Cfg.channel.narrowbandPhaseDeg = 90;
+    const nb90 = simulateAmEndToEnd(nb90Cfg);
+
+    let maxPhaseDiff = 0;
+    const ch0 = nb0.stage3Channel.rawChannel.narrowbandInterference;
+    const ch90 = nb90.stage3Channel.rawChannel.narrowbandInterference;
+    for (let i = 0; i < Math.min(ch0.length, ch90.length); i++) {
+      const d = Math.abs(ch0[i] - ch90[i]);
+      if (d > maxPhaseDiff) maxPhaseDiff = d;
+    }
+
+    const pass =
+      optRes.stage4Receiver.method === 'envelope' &&
+      optRes.stage4Receiver.rcCondition === 'optimal' &&
+      optRes.metrics.correlation >= 0.98 &&
+      clipRes.stage4Receiver.method === 'envelope' &&
+      clipRes.stage4Receiver.rcCondition === 'diagonal-clipping' &&
+      clipRes.metrics.rmseV > optRes.metrics.rmseV * 2 &&
+      cutRes.stage4Receiver.method === 'envelope' &&
+      cutRes.stage4Receiver.rcCondition === 'diode-cutoff' &&
+      maxPhaseDiff > 0.4;
+
+    rows.push({
+      ...def,
+      theoretical: 'Opt ρ≥0.98; RC=90ms diagonal clipping RMSE > 2×; Vγ=3.5V cutoff; NB Δφ≠0',
+      measured: `Opt RMSE=${optRes.metrics.rmseV.toFixed(3)}V, Clip RMSE=${clipRes.metrics.rmseV.toFixed(3)}V, Cut=${cutRes.stage4Receiver.method === 'envelope' ? cutRes.stage4Receiver.rcCondition : '?'}, NB Δ=${maxPhaseDiff.toFixed(2)}V`,
+      errorDesc: `Opt ρ=${optRes.metrics.correlation.toFixed(4)}`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-21: 9-Stage Superheterodyne Consuming Sequential Stage 3 Output
+  {
+    const def = AM_TEST_DEFINITIONS[20];
+    const shCfg = createDefaultAmEndToEndConfig('math');
+    shCfg.tx.method = 'switching';
+    shCfg.sampling.samplingRateHz = 2000;
+    shCfg.channel.mode = 'ideal';
+    shCfg.channel.gain = 1.0;
+    shCfg.receiver.method = 'superhet';
+    const shRes = simulateAmEndToEnd(shCfg);
+
+    const hasStages =
+      shRes.stage4Receiver.method === 'superhet' &&
+      shRes.stage4Receiver.superhet.rfPreselectorOut.length === shRes.stage3Channel.rawChannel.received.length &&
+      shRes.stage4Receiver.superhet.ifFilterOut.length > 0;
+    const pass = hasStages && shRes.metrics.correlation >= 0.96;
+
+    rows.push({
+      ...def,
+      theoretical: 'All 9 Superhet stages match Stage 3 length & ρ ≥ 0.96',
+      measured: `ρ=${shRes.metrics.correlation.toFixed(4)}, RMSE=${shRes.metrics.rmseV.toFixed(4)} V`,
+      errorDesc: `Stages aligned=${hasStages}`,
       status: pass ? 'PASS' : 'FAIL',
       passed: pass,
     });

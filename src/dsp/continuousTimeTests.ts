@@ -22,6 +22,11 @@ import {
 import { extractPeriodicAudioSegment } from './mediaTransforms';
 import { computePerformanceComparison } from './performance';
 import {
+  analyzeNyquistSampling,
+  buildUnifiedSignalPipeline,
+  type InteractiveDftConfig,
+} from './nyquistSampling';
+import {
   createDefaultSuperhetParams,
   simulateSuperheterodyneLink,
 } from './superheterodyne';
@@ -1734,6 +1739,147 @@ export function runContinuousTimeTestSuite(): CTTestReportRow[] {
       measured: `Audio f0=${seg.estimatedFundamentalHz.toFixed(1)} Hz (RMSE=${audioFs.rmse.toFixed(4)}) | Video PSNR: ${frameLo.psnrDb.toFixed(1)}→${frameHi.psnrDb.toFixed(1)} dB`,
       errorDesc: `ΔPSNR=+${psnrGain.toFixed(2)} dB`,
       acceptanceCriteria: 'Audio FS RMSE < 0.05, f0 > 60 Hz & Video FS PSNR(36) > PSNR(8) + 4 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-31: Aliasing & Nyquist Analyzer (Dedicated Stems, Folding Frequency & Reconstruction)
+  {
+    const nyqSigParams: CTSignalParams = {
+      ...BASE_CT_PARAMS,
+      signalType: 'cosine',
+      amplitude: 1.5,
+      frequencyHz: 15,
+      durationSec: 0.4,
+      maxFreqHz: 40,
+    };
+    const ctRef = generateCTSignal(nyqSigParams);
+    const sigData = { t: Array.from(ctRef.t), x: Array.from(ctRef.x) };
+
+    const overRes = analyzeNyquistSampling({
+      inputSource: 'math',
+      params: nyqSigParams,
+      signalData: sigData,
+      fs: 80,
+      reconstructionMethod: 'sinc',
+      plotFreqSpanHz: 100,
+    });
+    const critRes = analyzeNyquistSampling({
+      inputSource: 'math',
+      params: nyqSigParams,
+      signalData: sigData,
+      fs: 30,
+      reconstructionMethod: 'sinc',
+      plotFreqSpanHz: 100,
+    });
+    const underRes = analyzeNyquistSampling({
+      inputSource: 'math',
+      params: nyqSigParams,
+      signalData: sigData,
+      fs: 20,
+      reconstructionMethod: 'sinc',
+      plotFreqSpanHz: 100,
+    });
+
+    const stemSpacingOk =
+      overRes.sampleIndices.length >= 10 &&
+      Math.abs(overRes.tSamples[1] - overRes.tSamples[0] - 1 / 80) < 1e-9;
+    const passed =
+      overRes.status === 'oversampling' &&
+      overRes.statusColor === 'green' &&
+      overRes.reconstructionCorrelation > 0.99 &&
+      critRes.status === 'critical' &&
+      critRes.statusColor === 'yellow' &&
+      underRes.status === 'undersampling' &&
+      underRes.statusColor === 'red' &&
+      Math.abs(underRes.apparentAliasFreqHz - 5) < 1e-6 &&
+      stemSpacingOk &&
+      overRes.tsSec === 1 / 80 &&
+      overRes.nyquistFreqHz === 40 &&
+      overRes.nyquistRateHz === 30;
+
+    results.push({
+      id: 'CT-31',
+      name: 'Nyquist & Aliasing Analyzer (Oversampling / Critical / Folded Alias)',
+      category: 'Sampling & Aliasing',
+      inputParams: 'fm=15Hz cosine: Over fs=80Hz, Crit fs=30Hz, Under fs=20Hz (Nyquist=30Hz)',
+      theoretical: 'Green(Over, ρ>0.99), Yellow(Crit), Red(Under, f_alias=|15−20|=5.00 Hz), Ts=1/fs',
+      measured: `Over ρ=${overRes.reconstructionCorrelation.toFixed(4)}, Crit=${critRes.status}, Under f_alias=${underRes.apparentAliasFreqHz.toFixed(2)} Hz`,
+      errorDesc: `Δf_alias=${Math.abs(underRes.apparentAliasFreqHz - 5).toExponential(1)} Hz`,
+      acceptanceCriteria: 'Green/Yellow/Red classification exact, folded f_alias=5Hz & over ρ > 0.99',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-32: Unified Sampling -> DFT/IFFT -> Hilbert Workflow (Math, Audio & Video)
+  {
+    const mathSig = generateCTSignal({
+      ...BASE_CT_PARAMS,
+      signalType: 'cosine',
+      amplitude: 1.0,
+      frequencyHz: 10,
+      durationSec: 0.5,
+    });
+    const audio = generateSyntheticStereoTestAudio(8000, 0.25);
+    const audioInt = extractAudioInterval(audio, 'left', 0.02, 0.05, 512);
+    const vid = generateSyntheticVideoFrames(128, 96, 2, 0.2);
+    const vidLine = extractFrameScanline(vid.frames[0], 'horizontal', 48, 'luminance', true);
+
+    const baseDftConfig: InteractiveDftConfig = {
+      preset: 'all',
+      lowCutoffHz: 50,
+      highCutoffHz: 200,
+      topKCount: 8,
+      excludedPositiveBins: [],
+    };
+
+    const pMath = buildUnifiedSignalPipeline({
+      tContinuous: Array.from(mathSig.t),
+      xContinuous: Array.from(mathSig.x),
+      tSamples: Array.from(mathSig.t),
+      xSamples: Array.from(mathSig.x),
+      sampleIndices: Array.from({ length: mathSig.t.length }, (_, i) => i),
+      fs: 1 / Math.max(1e-9, mathSig.t[1] - mathSig.t[0]),
+      dftConfig: baseDftConfig,
+    });
+    const pAudio = buildUnifiedSignalPipeline({
+      tContinuous: Array.from(audioInt.t),
+      xContinuous: Array.from(audioInt.x),
+      tSamples: Array.from(audioInt.t),
+      xSamples: Array.from(audioInt.x),
+      sampleIndices: Array.from({ length: audioInt.t.length }, (_, i) => i),
+      fs: 1 / Math.max(1e-9, audioInt.t[1] - audioInt.t[0]),
+      dftConfig: baseDftConfig,
+    });
+    const pVid = buildUnifiedSignalPipeline({
+      tContinuous: Array.from(vidLine.axis),
+      xContinuous: Array.from(vidLine.signal),
+      tSamples: Array.from(vidLine.axis),
+      xSamples: Array.from(vidLine.signal),
+      sampleIndices: Array.from({ length: vidLine.axis.length }, (_, i) => i),
+      fs: 1 / Math.max(1e-9, vidLine.axis[1] - vidLine.axis[0]),
+      dftConfig: { ...baseDftConfig, preset: 'top-k', topKCount: 12 },
+    });
+
+    const passed =
+      pMath.dft.rmse < 1e-6 &&
+      pMath.hilbert.hilbertRecoveryRmse === 0 &&
+      pAudio.dft.rmse < 1e-6 &&
+      pAudio.hilbert.hilbertRecoveryRmse === 0 &&
+      pVid.dft.correlation > 0.9 &&
+      pVid.hilbert.hilbertRecoveryRmse === 0;
+
+    results.push({
+      id: 'CT-32',
+      name: 'Unified DFT/IFFT & Hilbert Pipeline (Math, Audio & Video)',
+      category: 'Signal Transforms',
+      inputParams: 'All-bin IFFT on Math & Audio, Top-12 IFFT on Video scanline + Hilbert analytic Re{xa}=x',
+      theoretical: 'All-bin DFT→IFFT RMSE < 1e-6; Top-12 Video ρ > 0.90; Re{x_a}=x exact',
+      measured: `Math RMSE=${pMath.dft.rmse.toExponential(1)}, Audio RMSE=${pAudio.dft.rmse.toExponential(1)}, Video Top-12 ρ=${pVid.dft.correlation.toFixed(4)}`,
+      errorDesc: `Hilbert Re{xa} RMSE=${pMath.hilbert.hilbertRecoveryRmse}`,
+      acceptanceCriteria: 'Unified pipeline supports Math/Audio/Video with exact IFFT & Hilbert recovery',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

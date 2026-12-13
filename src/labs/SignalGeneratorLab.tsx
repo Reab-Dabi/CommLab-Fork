@@ -24,7 +24,13 @@ import {
   type LabInputSource,
 } from '../components/MediaInputPanel';
 import { MediaTransformStudio } from '../components/MediaTransformStudio';
+import { NyquistAliasingPanel } from '../components/NyquistAliasingPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
+import { UnifiedTransformWorkflowPanel } from '../components/UnifiedTransformWorkflowPanel';
+import {
+  analyzeNyquistSampling,
+  estimateMessageBandwidthHz,
+} from '../dsp/nyquistSampling';
 import {
   computeContinuousFourierTransform,
   computeContinuousHilbert,
@@ -197,6 +203,7 @@ export function SignalGeneratorLab() {
   const [audioStartSec, setAudioStartSec] = useState(0.2);
   const [audioIntervalSec, setAudioIntervalSec] = useState(0.06);
   const [audioMaxFreqHz, setAudioMaxFreqHz] = useState(1500);
+  const [audioAnalyzeFs, setAudioAnalyzeFs] = useState(4000);
   const [audioError, setAudioError] = useState<string | null>(null);
 
   // Video Input State (default 3.0 s @ 10 fps = 30 frames)
@@ -215,6 +222,7 @@ export function SignalGeneratorLab() {
   const [videoRemoveDc, setVideoRemoveDc] = useState(false);
   const [videoMaxFreqCycles, setVideoMaxFreqCycles] = useState(20);
   const [videoTemporalMaxFreqHz, setVideoTemporalMaxFreqHz] = useState(8);
+  const [videoAnalyzeFs, setVideoAnalyzeFs] = useState(60);
   const [isSteppingFrames, setIsSteppingFrames] = useState(false);
   const [videoProgress, setVideoProgress] = useState<number | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
@@ -569,6 +577,31 @@ export function SignalGeneratorLab() {
       : inputSource === 'audio'
         ? audioData.sampleRate
         : videoMeta.targetFps ?? videoFrames.length / Math.max(0.2, videoMeta.durationSec);
+
+  const analyzerSamplingRateHz =
+    inputSource === 'math'
+      ? params.samplingRateHz ?? 500
+      : inputSource === 'audio'
+        ? audioAnalyzeFs
+        : videoAnalyzeFs;
+
+  const detectedBandwidth = useMemo(
+    () => estimateMessageBandwidthHz(inputSource, params, signalData),
+    [inputSource, params, signalData]
+  );
+
+  const sharedNyquistAnalysis = useMemo(
+    () =>
+      analyzeNyquistSampling({
+        inputSource,
+        params,
+        signalData,
+        fs: analyzerSamplingRateHz,
+        reconstructionMethod: 'sinc',
+        plotFreqSpanHz: activeMaxFreq,
+      }),
+    [inputSource, params, signalData, analyzerSamplingRateHz, activeMaxFreq]
+  );
 
   const freqResDisplayHz =
     fourierData.frequencyResolutionHz ??
@@ -1304,13 +1337,25 @@ export function SignalGeneratorLab() {
             onPreserveStereoChange={setPreserveStereo}
           />
           <ControlSlider
-            label="Frequency Span (±fmax)"
+            label="Analyzer Sampling Frequency (fs)"
+            value={audioAnalyzeFs}
+            min={400}
+            max={Math.max(8000, audioData.sampleRate)}
+            step={100}
+            unit="Hz"
+            decimals={0}
+            helperText={`Ts = ${(1000 / Math.max(400, audioAnalyzeFs)).toFixed(2)} ms · fN = ${(audioAnalyzeFs / 2).toFixed(0)} Hz`}
+            onChange={setAudioAnalyzeFs}
+          />
+          <ControlSlider
+            label="Plot Frequency Span (±F_plot)"
             value={audioMaxFreqHz}
             min={200}
             max={6000}
             step={100}
             unit="Hz"
             decimals={0}
+            helperText="Display axis span only (distinct from signal fmax)"
             onChange={setAudioMaxFreqHz}
           />
         </div>
@@ -1353,9 +1398,21 @@ export function SignalGeneratorLab() {
             <span>Subtract DC Mean (highlights AC harmonics)</span>
           </label>
 
+          <ControlSlider
+            label="Analyzer Sampling Frequency (fs)"
+            value={videoAnalyzeFs}
+            min={4}
+            max={200}
+            step={2}
+            unit="Hz"
+            decimals={0}
+            helperText={`Nyquist fN = ${(videoAnalyzeFs / 2).toFixed(1)} · fmax = ${detectedBandwidth.fmaxHz.toFixed(1)}`}
+            onChange={setVideoAnalyzeFs}
+          />
+
           {extractionMode === 'temporal-roi' ? (
             <ControlSlider
-              label="Temporal Frequency Span (±fmax)"
+              label="Temporal Plot Span (±F_plot)"
               value={videoTemporalMaxFreqHz}
               min={2}
               max={25}
@@ -1366,7 +1423,7 @@ export function SignalGeneratorLab() {
             />
           ) : (
             <ControlSlider
-              label="Spatial Frequency Span"
+              label="Spatial Plot Span (±F_plot)"
               value={videoMaxFreqCycles}
               min={6}
               max={50}
@@ -1393,28 +1450,16 @@ export function SignalGeneratorLab() {
           />
 
           {hasFrequency && (
-            <>
-              <ControlSlider
-                label="Frequency (f)"
-                value={params.frequencyHz}
-                min={0.5}
-                max={20}
-                step={0.5}
-                unit="Hz"
-                decimals={1}
-                onChange={(v) => updateParam('frequencyHz', v)}
-              />
-              <ControlSlider
-                label="Phase Shift (φ)"
-                value={params.phaseDeg}
-                min={-180}
-                max={180}
-                step={15}
-                unit="deg"
-                decimals={0}
-                onChange={(v) => updateParam('phaseDeg', v)}
-              />
-            </>
+            <ControlSlider
+              label="Phase Shift (φ)"
+              value={params.phaseDeg}
+              min={-180}
+              max={180}
+              step={15}
+              unit="deg"
+              decimals={0}
+              onChange={(v) => updateParam('phaseDeg', v)}
+            />
           )}
 
           {params.signalType === 'exponential' && (
@@ -1522,15 +1567,36 @@ export function SignalGeneratorLab() {
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Time, Sampling &amp; Frequency Span
           </span>
+          {hasFrequency && (
+            <ControlSlider
+              label="Message Frequency (fm)"
+              value={params.frequencyHz}
+              min={0.5}
+              max={40}
+              step={0.5}
+              unit="Hz"
+              decimals={1}
+              helperText={`Auto fmax = ${detectedBandwidth.fmaxHz.toFixed(1)} Hz · Nyquist = ${(2 * detectedBandwidth.fmaxHz).toFixed(1)} Hz`}
+              onChange={(v) => updateParam('frequencyHz', v)}
+            />
+          )}
+          <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px] font-mono text-slate-700">
+            <div>
+              Signal Bandwidth (fmax): <strong>{detectedBandwidth.fmaxHz.toFixed(2)} Hz</strong>
+            </div>
+            <div className="text-[10px] font-sans text-slate-500 mt-0.5">
+              {detectedBandwidth.sourceLabel}
+            </div>
+          </div>
           <ControlSlider
             label="Sampling Frequency (fs)"
             value={params.samplingRateHz ?? 500}
-            min={50}
-            max={4000}
-            step={50}
+            min={4}
+            max={1000}
+            step={1}
             unit="Hz"
             decimals={0}
-            helperText={`Δt = ${(1000 / Math.max(50, params.samplingRateHz ?? 500)).toFixed(2)} ms · Nyquist = ${((params.samplingRateHz ?? 500) / 2).toFixed(0)} Hz`}
+            helperText={`Ts = ${(1000 / Math.max(4, params.samplingRateHz ?? 500)).toFixed(2)} ms · fN = ${((params.samplingRateHz ?? 500) / 2).toFixed(1)} Hz`}
             onChange={(v) => updateParam('samplingRateHz', v)}
           />
           <ControlSlider
@@ -1547,13 +1613,14 @@ export function SignalGeneratorLab() {
             onChange={(v) => updateParam('durationSec', v)}
           />
           <ControlSlider
-            label="Frequency Span (±fmax)"
+            label="Plot Frequency Span (±F_plot)"
             value={params.maxFreqHz}
             min={4}
-            max={40}
+            max={60}
             step={2}
             unit="Hz"
             decimals={0}
+            helperText="Axis display range only — distinct from message fm/fmax"
             onChange={(v) => updateParam('maxFreqHz', v)}
           />
         </div>
@@ -1799,6 +1866,23 @@ export function SignalGeneratorLab() {
 
             <PlotlyChart data={timeTraces} layout={timeLayout} height={300} />
 
+            {/* Aliasing & Nyquist Analyzer + Dedicated Stem Plot */}
+            <NyquistAliasingPanel
+              inputSource={inputSource}
+              params={params}
+              signalData={signalData}
+              fs={analyzerSamplingRateHz}
+              plotFreqSpanHz={activeMaxFreq}
+              onApplyPreset={(patch, fsNew) => {
+                setInputSource('math');
+                setParams((prev) => ({
+                  ...prev,
+                  ...patch,
+                  samplingRateHz: fsNew,
+                }));
+              }}
+            />
+
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               <PlotlyChart data={fourierMagTraces} layout={fourierMagLayout} height={270} />
               <PlotlyChart data={fourierPhaseTraces} layout={fourierPhaseLayout} height={270} />
@@ -1811,7 +1895,7 @@ export function SignalGeneratorLab() {
                   Dominant Frequency Components
                 </h2>
                 <span className="font-mono text-xs text-slate-500">
-                  Window Duration: {signalDurationDisplay.toFixed(2)} s · Span: ±{activeMaxFreq}
+                  Window Duration: {signalDurationDisplay.toFixed(2)} s · Plot Span: ±{activeMaxFreq}
                 </span>
               </div>
               {fourierData.dominantFrequencies.length > 0 ? (
@@ -1989,6 +2073,13 @@ export function SignalGeneratorLab() {
                     scanRow={scanPosition}
                   />
                 )}
+
+                <UnifiedTransformWorkflowPanel
+                  inputSource={inputSource}
+                  sourceLabel={signalData.equationText}
+                  nyquistAnalysis={sharedNyquistAnalysis}
+                  focusStage="fourier"
+                />
               </div>
             </div>
           ) : (
@@ -2124,6 +2215,13 @@ export function SignalGeneratorLab() {
                 scanRow={scanPosition}
               />
             )}
+
+            <UnifiedTransformWorkflowPanel
+              inputSource={inputSource}
+              sourceLabel={signalData.equationText}
+              nyquistAnalysis={sharedNyquistAnalysis}
+              focusStage="hilbert"
+            />
           </div>
         </div>
       )}

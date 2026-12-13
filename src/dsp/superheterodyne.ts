@@ -54,6 +54,7 @@ export interface SuperhetParams {
   narrowbandInterfererEnabled?: boolean;
   narrowbandFreqHz?: number;
   narrowbandAmplitude?: number;
+  narrowbandPhaseDeg?: number;
   channelBandwidthEnabled: boolean;
   channelBandwidthHz: number;
   channelPhaseDistortionDeg: number;
@@ -708,6 +709,7 @@ export function simulateSuperheterodyneLink(
     narrowbandInterfererEnabled: params.narrowbandInterfererEnabled,
     narrowbandFreqHz: params.narrowbandFreqHz,
     narrowbandAmplitude: params.narrowbandAmplitude,
+    narrowbandPhaseDeg: params.narrowbandPhaseDeg,
     noiseSeed: params.noiseSeed ?? 77,
     fs,
     isBaseband: false,

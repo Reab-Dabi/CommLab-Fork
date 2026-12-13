@@ -22,13 +22,8 @@ import {
   VideoTransmissionStageCard,
   type LabInputSource,
 } from '../components/MediaInputPanel';
-import {
-  PerformanceAnalysisPanel,
-  type PerformanceExtraMetric,
-} from '../components/PerformanceAnalysisPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
 import { TestReportPanel } from '../components/TestReportPanel';
-import type { PerformanceTableRow } from '../dsp/performance';
 import {
   DEFAULT_CT_MESSAGE_CONFIG,
   generateCtMessageSamples,
@@ -108,7 +103,7 @@ export const DEFAULT_SSB_PARAMS: SsbScParams = {
   windowType: 'hann',
 };
 
-type SsbViewTab = 'tx-spectrum' | 'channel-rx' | 'performance' | 'all-plots';
+type SsbViewTab = 'tx-spectrum' | 'channel-rx' | 'all-plots';
 type SsbSinglePlotKey =
   | 'overlay'
   | 'message'
@@ -1237,7 +1232,6 @@ export function SsbScLab() {
               [
                 { id: 'tx-spectrum', label: 'Transmitter & Sidebands' },
                 { id: 'channel-rx', label: 'Channel & Receiver' },
-                { id: 'performance', label: 'Performance Analysis' },
                 { id: 'all-plots', label: 'Plot Inspector (14)' },
               ] as { id: SsbViewTab; label: string }[]
             ).map((tab) => (
@@ -2124,115 +2118,7 @@ export function SsbScLab() {
             </div>
           )}
 
-          {/* Tab 3: 08. Performance Analysis */}
-          {activeTab === 'performance' && (
-            <PerformanceAnalysisPanel
-              title={`08. Performance Analysis — SSB-${params.sideband} Link & Recovery`}
-              t={sim.t}
-              originalSignal={sim.message}
-              recoveredSignal={sim.recoveredMessage}
-              originalLabel="Original Message m(t)"
-              recoveredLabel={`SSB-${params.sideband} Recovered m̂(t)`}
-              transmittedPowerW={metrics.measuredSsbPowerW}
-              receivedPowerW={metrics.receivedPowerW}
-              noisePowerW={metrics.noisePowerW}
-              channelSnrDb={metrics.channelSnrDb}
-              theoreticalBandwidthHz={metrics.ssbBandwidthHz}
-              measuredBandwidthHz={metrics.ssbBandwidthHz}
-              extraMetrics={(() => {
-                const list: PerformanceExtraMetric[] = [
-                  {
-                    label: 'Sideband Suppression',
-                    value: `${metrics.sidebandSuppressionDb.toFixed(1)} dB`,
-                    sublabel: `${metrics.activeSideband} (${metrics.methodUsed})`,
-                  },
-                  {
-                    label: 'BW Savings vs. DSB-SC',
-                    value: `${metrics.bandwidthReductionPct.toFixed(0)}%`,
-                    sublabel: `${metrics.ssbBandwidthHz.toFixed(0)} vs ${metrics.dsbBandwidthHz.toFixed(0)} Hz`,
-                  },
-                  {
-                    label: 'Power Savings vs. DSB',
-                    value: `${metrics.measuredSsbPowerW.toFixed(3)} W`,
-                    sublabel: `DSB ref ${metrics.theoreticalDsbPowerW.toFixed(3)} W`,
-                  },
-                  {
-                    label: 'LO Freq Shift (Tone 1)',
-                    value: `${metrics.shiftedTone1Hz.toFixed(0)} Hz`,
-                    sublabel: `Δf = ${params.loFreqOffsetHz} Hz, φ = ${params.loPhaseErrorDeg}°`,
-                  },
-                ];
-                if (inputSource === 'audio' && audioPlaybackResult) {
-                  list.push({
-                    label: 'Audio Playback SNR',
-                    value: `${audioPlaybackResult.outputSnrDb.toFixed(2)} dB`,
-                    sublabel: `ρ = ${audioPlaybackResult.correlation.toFixed(4)}`,
-                  });
-                }
-                if (inputSource === 'video' && videoFrameResult) {
-                  list.push({
-                    label: 'Video Frame PSNR',
-                    value: `${videoFrameResult.psnrDb.toFixed(2)} dB`,
-                    sublabel: `ρ = ${videoFrameResult.correlation.toFixed(4)}`,
-                  });
-                }
-                return list;
-              })()}
-              tableRows={(() => {
-                const rows: PerformanceTableRow[] = [
-                  {
-                    parameter: 'Unwanted Sideband Suppression',
-                    measured: metrics.sidebandSuppressionDb.toFixed(2),
-                    expected: '> 30 dB',
-                    unit: 'dB',
-                    notes: `${metrics.activeSideband} active via ${metrics.methodUsed}`,
-                  },
-                  {
-                    parameter: 'Bandwidth Reduction vs. DSB-SC',
-                    measured: `${metrics.ssbBandwidthHz.toFixed(0)} Hz (${metrics.bandwidthReductionPct.toFixed(0)}%)`,
-                    expected: 'W (50% of 2W)',
-                    unit: 'Hz',
-                    notes: `DSB reference span = ${metrics.dsbBandwidthHz.toFixed(0)} Hz`,
-                  },
-                  {
-                    parameter: 'SSB vs. DSB Average Power',
-                    measured: `${metrics.measuredSsbPowerW.toFixed(4)} / ${metrics.theoreticalDsbPowerW.toFixed(4)}`,
-                    expected: '50% TX power saving',
-                    unit: 'W',
-                    notes: 'Only one sideband transmitted, zero carrier',
-                  },
-                  {
-                    parameter: 'LO Frequency & Phase Distortion',
-                    measured: `${metrics.shiftedTone1Hz.toFixed(1)} Hz${metrics.shiftedTone2Hz !== null ? ` & ${metrics.shiftedTone2Hz.toFixed(1)} Hz` : ''}`,
-                    expected: `${params.messageFrequency} Hz`,
-                    unit: 'Hz',
-                    notes: `Δf = ${params.loFreqOffsetHz} Hz, φ = ${params.loPhaseErrorDeg}°`,
-                  },
-                ];
-                if (inputSource === 'audio' && audioPlaybackResult) {
-                  rows.push({
-                    parameter: 'Full Audio Clip Output SNR',
-                    measured: audioPlaybackResult.outputSnrDb.toFixed(2),
-                    expected: 'High fidelity audio',
-                    unit: 'dB',
-                    notes: `RMSE = ${audioPlaybackResult.rmse.toFixed(4)} V, ρ = ${audioPlaybackResult.correlation.toFixed(4)}`,
-                  });
-                }
-                if (inputSource === 'video' && videoFrameResult) {
-                  rows.push({
-                    parameter: 'Reconstructed Video Frame PSNR',
-                    measured: videoFrameResult.psnrDb.toFixed(2),
-                    expected: '> 25 dB',
-                    unit: 'dB',
-                    notes: `Pixel MSE = ${videoFrameResult.mse.toExponential(3)}, ρ = ${videoFrameResult.correlation.toFixed(4)}`,
-                  });
-                }
-                return rows;
-              })()}
-            />
-          )}
-
-          {/* Tab 4: Plot Inspector for All 14 Required Plots */}
+          {/* Tab 3: Plot Inspector for All 14 Required Plots */}
           {activeTab === 'all-plots' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3">

@@ -37,6 +37,7 @@ export interface ChannelConfig {
   narrowbandInterfererEnabled?: boolean;
   narrowbandFreqHz?: number;
   narrowbandAmplitude?: number;
+  narrowbandPhaseDeg?: number;
   noiseSeed?: number; // Deterministic PRNG seed
   fs?: number; // Sampling rate (Hz), required when BW limit / phase / freq-selective active
   isBaseband?: boolean; // True for baseband signals (cutoff 0..B), false for passband centered at centerFreqHz
@@ -76,6 +77,13 @@ export interface ExtendedChannelResult extends ChannelResult {
   hasBandwidthLimit: boolean;
   hasPhaseDistortion: boolean;
   hasFreqSelective: boolean;
+  afterGainSignal: Float64Array;
+  afterBandwidthSignal: Float64Array;
+  afterPhaseSignal: Float64Array;
+  afterAwgnSignal: Float64Array;
+  afterThermalSignal: Float64Array;
+  afterImpulseSignal: Float64Array;
+  afterInterferenceSignal: Float64Array;
 }
 
 /**
@@ -246,6 +254,13 @@ export function applyCommunicationChannel(
       hasBandwidthLimit: false,
       hasPhaseDistortion: false,
       hasFreqSelective: false,
+      afterGainSignal: new Float64Array(transmitted),
+      afterBandwidthSignal: new Float64Array(transmitted),
+      afterPhaseSignal: new Float64Array(transmitted),
+      afterAwgnSignal: new Float64Array(transmitted),
+      afterThermalSignal: new Float64Array(transmitted),
+      afterImpulseSignal: new Float64Array(transmitted),
+      afterInterferenceSignal: new Float64Array(transmitted),
     };
   }
 
@@ -388,6 +403,41 @@ export function applyCommunicationChannel(
     cleanChannelSignal = re.slice(0, N);
   }
 
+  // Sequential linear front-end snapshots: Gain -> Bandwidth -> Phase/FreqSelective
+  const afterGainSignal = new Float64Array(N);
+  for (let i = 0; i < N; i++) afterGainSignal[i] = g * transmitted[i];
+
+  let afterBandwidthSignal: Float64Array;
+  if (!hasBandwidthLimit) {
+    afterBandwidthSignal = new Float64Array(afterGainSignal);
+  } else {
+    const bwRe = new Float64Array(fftN);
+    const bwIm = new Float64Array(fftN);
+    bwRe.set(afterGainSignal);
+    fftInPlace(bwRe, bwIm, false);
+    const evalBwOnly = (fAbs: number): number => {
+      if (isBaseband || centerFreqHz <= 0) {
+        const fcCut = Math.max(0.25, effectiveBandwidthHz);
+        return 1 / Math.sqrt(1 + Math.pow(fAbs / fcCut, 12));
+      }
+      const halfBw = Math.max(0.5, effectiveBandwidthHz * 0.5);
+      return 1 / Math.sqrt(1 + Math.pow(Math.abs(fAbs - centerFreqHz) / halfBw, 12));
+    };
+    bwRe[0] *= evalBwOnly(0);
+    bwIm[0] *= evalBwOnly(0);
+    bwRe[halfN] *= evalBwOnly(halfN * df);
+    bwIm[halfN] *= evalBwOnly(halfN * df);
+    for (let k = 1; k < halfN; k++) {
+      const m = evalBwOnly(k * df);
+      bwRe[k] *= m;
+      bwIm[k] *= m;
+      bwRe[fftN - k] *= m;
+      bwIm[fftN - k] *= m;
+    }
+    fftInPlace(bwRe, bwIm, true);
+    afterBandwidthSignal = bwRe.slice(0, N);
+  }
+
   // Optional frequency offset (analytic single-sideband frequency drift)
   if (Math.abs(freqOffsetHz) > 1e-6) {
     const hilb = computeHilbertTransform(cleanChannelSignal);
@@ -399,6 +449,7 @@ export function applyCommunicationChannel(
     }
     cleanChannelSignal = shifted;
   }
+  const afterPhaseSignal = new Float64Array(cleanChannelSignal);
 
   // Compute attenuated / filtered signal power before additive noise
   let sumCleanSq = 0;
@@ -519,18 +570,34 @@ export function applyCommunicationChannel(
   if (config.narrowbandInterfererEnabled) {
     const fInt = Math.max(0.5, config.narrowbandFreqHz ?? (centerFreqHz > 0 ? centerFreqHz + 15 : 15));
     const ampInt = Math.max(0, config.narrowbandAmplitude ?? 0.5);
+    const phaseIntRad = ((config.narrowbandPhaseDeg ?? 0) * Math.PI) / 180;
     let sumIntSq = 0;
     for (let i = 0; i < N; i++) {
-      const v = ampInt * Math.cos(2 * Math.PI * fInt * (i / fs));
+      const v = ampInt * Math.cos(2 * Math.PI * fInt * (i / fs) + phaseIntRad);
       narrowbandInterference[i] = v;
       sumIntSq += v * v;
     }
     interferencePowerW = N > 0 ? sumIntSq / N : 0;
   }
 
-  // Combine all noise/interference components with clean channel output
+  // Combine all noise/interference components sequentially and cumulatively
+  const afterAwgnSignal = new Float64Array(N);
+  const afterThermalSignal = new Float64Array(N);
+  const afterImpulseSignal = new Float64Array(N);
+  const afterInterferenceSignal = new Float64Array(N);
+
   let sumTotalNoiseSq = 0;
   for (let i = 0; i < N; i++) {
+    const sAwgn = cleanChannelSignal[i] + awgnNoise[i];
+    const sTherm = sAwgn + thermalNoise[i];
+    const sImp = sTherm + impulseNoise[i];
+    const sInt = sImp + narrowbandInterference[i];
+
+    afterAwgnSignal[i] = sAwgn;
+    afterThermalSignal[i] = sTherm;
+    afterImpulseSignal[i] = sImp;
+    afterInterferenceSignal[i] = sInt;
+
     const nTot =
       thermalNoise[i] + awgnNoise[i] + impulseNoise[i] + narrowbandInterference[i];
     combinedNoise[i] = nTot;
@@ -580,5 +647,12 @@ export function applyCommunicationChannel(
     hasBandwidthLimit,
     hasPhaseDistortion,
     hasFreqSelective,
+    afterGainSignal,
+    afterBandwidthSignal,
+    afterPhaseSignal,
+    afterAwgnSignal,
+    afterThermalSignal,
+    afterImpulseSignal,
+    afterInterferenceSignal,
   };
 }
