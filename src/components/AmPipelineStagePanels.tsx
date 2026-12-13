@@ -5,18 +5,15 @@ import { ChannelAnalysisPanel } from './ChannelAnalysisPanel';
 import { ExpandableDspBlock } from './ExpandableDspBlock';
 import {
   FullAudioPlayersCard,
-  MultimediaPerformanceSection,
   SynchronizedVideoComparisonPlayer,
 } from './MultimediaSuperhetPanel';
 import { PlotlyChart } from './PlotlyChart';
-import {
-  computeSignalStats,
-  type AmChannelStageResult,
-  type AmEndToEndConfig,
-  type AmEndToEndResult,
-  type AmEnvelopeReceiverStageResult,
-  type AmSamplingStageResult,
-  type AmTransmitterStageResult,
+import type {
+  AmChannelStageResult,
+  AmEndToEndConfig,
+  AmEnvelopeReceiverStageResult,
+  AmSamplingStageResult,
+  AmTransmitterStageResult,
 } from '../dsp/amEndToEnd';
 import type {
   AudioChannelChoice,
@@ -1298,6 +1295,18 @@ export function AmEnvelopeReceiverPanel({
   fullVideoError: string | null;
   videoRecAudioUrl: string | null;
 }) {
+  const waveIn = useMemo(
+    () =>
+      decimateTwoArrays(
+        envResult.tInternal,
+        envResult.receivedInput,
+        undefined,
+        undefined,
+        1300
+      ),
+    [envResult.tInternal, envResult.receivedInput]
+  );
+
   const waveA = useMemo(
     () =>
       decimateTwoArrays(
@@ -1402,6 +1411,27 @@ export function AmEnvelopeReceiverPanel({
         </div>
 
         <p className="text-xs leading-relaxed opacity-90">{envResult.rcDiagnosticText}</p>
+      </div>
+
+      <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <PlotlyChart
+          height={220}
+          data={[
+            {
+              x: waveIn.tMs,
+              y: waveIn.a1,
+              type: 'scatter',
+              mode: 'lines',
+              name: 'Channel Output r(t) [Receiver Input]',
+              line: { color: SIGNAL_COLORS.channelOutput, width: 1.6 },
+            },
+          ]}
+          layout={{
+            title: { text: 'Receiver Input Waveform r(t) (From Communication Channel)' },
+            xaxis: { title: { text: 'Time (ms)' } },
+            yaxis: { title: { text: 'Voltage (V)' } },
+          }}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -1550,207 +1580,6 @@ export function AmEnvelopeReceiverPanel({
           outputStats={envResult.stats.recovered}
         />
       </div>
-    </div>
-  );
-}
-
-// =========================================================================
-// END-TO-END AM SIGNAL FLOW OVERVIEW & MULTIMEDIA OUTPUTS
-// =========================================================================
-
-export function AmEndToEndComparisonPanel({
-  e2e,
-  inputSource,
-  fullAudioResult,
-  fullVideoResult,
-  selectedFrameIdx,
-}: {
-  config: AmEndToEndConfig;
-  e2e: AmEndToEndResult;
-  inputSource: 'math' | 'audio' | 'video';
-  fullAudioResult: FullAudioSuperhetResult | null;
-  fullVideoResult: FullVideoSuperhetResult | null;
-  selectedFrameIdx: number;
-}) {
-  const m = e2e.metrics;
-  const t = e2e.stage1Tx.tInternal;
-  const view = useMemo(
-    () =>
-      decimateTwoArrays(
-        t,
-        e2e.stage1Tx.message,
-        e2e.recoveredMessage,
-        e2e.errorWaveform,
-        1300
-      ),
-    [t, e2e.stage1Tx.message, e2e.recoveredMessage, e2e.errorWaveform]
-  );
-
-  const stageOverlay = useMemo(
-    () =>
-      decimateTwoArrays(
-        t,
-        e2e.stage1Tx.transmitted,
-        e2e.stage3Channel.rawChannel.received,
-        undefined,
-        1200
-      ),
-    [t, e2e.stage1Tx.transmitted, e2e.stage3Channel.rawChannel.received]
-  );
-
-  return (
-    <div className="space-y-5">
-      {/* End-to-End Link Summary */}
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">
-              End-to-End AM Signal Flow ({m.txMethodLabel} → Channel → {m.rxMethodLabel})
-            </h2>
-            <p className="text-xs text-slate-500">
-              Main link: Input m(t) → AM Transmitter s_tx(t) → Communication Channel r(t) → Receiver m̂(t). Parallel Sampling branch ({e2e.stage2Sampling.enabled ? `fs=${e2e.stage2Sampling.fsUserHz} Hz` : 'STOPPED'}) runs independently.
-            </p>
-          </div>
-          <span className="rounded border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-xs text-slate-700 tabular-nums">
-            Compute: {m.processingDurationMs.toFixed(1)} ms
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 font-mono text-[11px] tabular-nums">
-          <div className="rounded bg-slate-50 p-2.5 border border-slate-200">
-            <div className="text-[10px] text-slate-500">Original Message Power</div>
-            <div className="text-sm font-bold text-slate-900">
-              {m.originalMessagePowerW.toFixed(4)} W
-            </div>
-          </div>
-          <div className="rounded bg-slate-50 p-2.5 border border-slate-200">
-            <div className="text-[10px] text-slate-500">Transmitted AM Power</div>
-            <div className="text-sm font-bold text-blue-700">
-              {m.transmittedSignalPowerW.toFixed(4)} W
-            </div>
-          </div>
-          <div className="rounded bg-slate-50 p-2.5 border border-slate-200">
-            <div className="text-[10px] text-slate-500">Channel RX Power</div>
-            <div className="text-sm font-bold text-slate-900">
-              {m.receivedChannelPowerW.toFixed(4)} W
-            </div>
-          </div>
-          <div className="rounded bg-slate-50 p-2.5 border border-slate-200">
-            <div className="text-[10px] text-slate-500">Recovered Message Power</div>
-            <div className="text-sm font-bold text-emerald-700">
-              {m.recoveredMessagePowerW.toFixed(4)} W
-            </div>
-          </div>
-          <div className="rounded bg-slate-50 p-2.5 border border-slate-200">
-            <div className="text-[10px] text-slate-500">Link Attenuation</div>
-            <div className="text-sm font-bold text-slate-900">
-              {m.linkAttenuationDb.toFixed(2)} dB
-            </div>
-          </div>
-          <div className="rounded bg-slate-50 p-2.5 border border-slate-200">
-            <div className="text-[10px] text-slate-500">Channel In / Out SNR</div>
-            <div className="text-xs font-bold text-slate-900">
-              {Number.isFinite(m.channelInputSnrDb) ? `${m.channelInputSnrDb.toFixed(1)} dB` : '∞'} /{' '}
-              {Number.isFinite(m.channelOutputSnrDb) ? `${m.channelOutputSnrDb.toFixed(1)} dB` : '∞'}
-            </div>
-          </div>
-          <div className="rounded bg-slate-50 p-2.5 border border-slate-200">
-            <div className="text-[10px] text-slate-500">Recovered SNR</div>
-            <div className="text-sm font-bold text-emerald-700">
-              {Number.isFinite(m.outputSnrDb) ? `${m.outputSnrDb.toFixed(2)} dB` : '∞'}
-            </div>
-          </div>
-          <div className="rounded bg-slate-50 p-2.5 border border-slate-200">
-            <div className="text-[10px] text-slate-500">RMSE</div>
-            <div className="text-xs font-bold text-slate-900">
-              {m.rmseV.toFixed(4)} V
-            </div>
-          </div>
-          <div className="rounded bg-slate-50 p-2.5 border border-slate-200">
-            <div className="text-[10px] text-slate-500">Correlation (ρ)</div>
-            <div className="text-sm font-bold text-emerald-700">
-              {m.correlation.toFixed(4)}
-            </div>
-          </div>
-          <div className="rounded bg-slate-50 p-2.5 border border-slate-200">
-            <div className="text-[10px] text-slate-500">Sampling Branch Status</div>
-            <div className="text-xs font-bold text-slate-900 uppercase">
-              {e2e.stage2Sampling.enabled
-                ? `${e2e.stage2Sampling.status} (${e2e.stage2Sampling.samplingRatio.toFixed(2)}×)`
-                : 'STOPPED'}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Link Signal Progression Overlay */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
-          <PlotlyChart
-            height={280}
-            data={[
-              {
-                x: stageOverlay.tMs,
-                y: stageOverlay.a1,
-                type: 'scatter',
-                mode: 'lines',
-                name: '1. AM Transmitter Output s_tx(t)',
-                line: { color: SIGNAL_COLORS.transmittedSignal, width: 1.6 },
-              },
-              {
-                x: stageOverlay.tMs,
-                y: stageOverlay.a2,
-                type: 'scatter',
-                mode: 'lines',
-                name: '3. Channel Output r(t)',
-                line: { color: SIGNAL_COLORS.channelOutput, width: 1.4, dash: 'dash' },
-              },
-            ]}
-            layout={{
-              title: { text: 'RF Path: Transmitter Output s_tx(t) → Channel Output r(t)' },
-              xaxis: { title: { text: 'Time (ms)' } },
-              yaxis: { title: { text: 'Voltage (V)' } },
-            }}
-          />
-        </div>
-
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
-          <PlotlyChart
-            height={280}
-            data={[
-              {
-                x: view.tMs,
-                y: view.a1,
-                type: 'scatter',
-                mode: 'lines',
-                name: 'Input Message m(t)',
-                line: { color: SIGNAL_COLORS.originalMessage, width: 2 },
-              },
-              {
-                x: view.tMs,
-                y: view.a2,
-                type: 'scatter',
-                mode: 'lines',
-                name: '4. Receiver Output m̂(t)',
-                line: { color: SIGNAL_COLORS.recoveredSignal, width: 1.9, dash: 'dash' },
-              },
-            ]}
-            layout={{
-              title: { text: `Baseband Recovery: Input m(t) vs. Receiver Output m̂(t) (ρ=${m.correlation.toFixed(4)})` },
-              xaxis: { title: { text: 'Time (ms)' } },
-              yaxis: { title: { text: 'Amplitude (V)' } },
-            }}
-          />
-        </div>
-      </div>
-
-      {(inputSource === 'audio' || inputSource === 'video') && (
-        <MultimediaPerformanceSection
-          fullAudioResult={inputSource === 'audio' ? fullAudioResult : null}
-          fullVideoResult={inputSource === 'video' ? fullVideoResult : null}
-          selectedFrameIdx={selectedFrameIdx}
-        />
-      )}
     </div>
   );
 }

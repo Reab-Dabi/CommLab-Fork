@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Radio, RotateCcw } from 'lucide-react';
 import {
   AmChannelStagePanel,
-  AmEndToEndComparisonPanel,
   AmEnvelopeReceiverPanel,
   AmSamplingStagePanel,
   AmTransmitterStagePanel,
@@ -78,7 +77,6 @@ type AmPipelineTab =
   | 'sampling'
   | 'channel'
   | 'receiver'
-  | 'comparison'
   | 'tests';
 
 export function AMModulationLab() {
@@ -702,13 +700,13 @@ export function AMModulationLab() {
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-700">
             <Radio className="h-3.5 w-3.5" />
-            <span>End-to-End AM Communication System with Parallel Sampling Branch</span>
+            <span>AM Modulation, Sampling, Channel &amp; Receiver Laboratory</span>
           </div>
           <h1 className="mt-0.5 text-xl font-bold text-slate-900">
             AM Modulation, Parallel Sampling, Impaired Channel &amp; Receiver Lab
           </h1>
           <p className="mt-0.5 text-xs text-slate-600">
-            Input m(t) → 1. AM Transmitter s_tx(t) → Parallel Branch [2. Sampling] &amp; Direct Main Link [3. Communication Channel → 4. Receiver m̂(t)].
+            Input m(t) → 1. AM Transmitter s_tx(t) → [2. Sampling (Parallel)] &amp; [3. Communication Channel → 4. Receiver m̂(t)].
           </p>
         </div>
 
@@ -740,27 +738,23 @@ export function AMModulationLab() {
         </div>
       </div>
 
-      {/* Input Source + Stage Navigation */}
+      {/* Stage Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-5 py-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-slate-700 mr-1">
-            Message Source:
-          </span>
-          <InputSourceSelector
-            value={inputSource}
-            onChange={handleSelectInputSource}
-            compact
-          />
+        <div className="text-xs font-medium text-slate-600">
+          {activeTab === 'tx' && 'Stage 1: Input Message & AM Transmitter'}
+          {activeTab === 'sampling' && 'Stage 2: Sampling (Fed by AM Transmitter Output)'}
+          {activeTab === 'channel' && 'Stage 3: Communication Channel (Fed by AM Transmitter Output)'}
+          {activeTab === 'receiver' && 'Stage 4: Receiver System (Fed by Communication Channel Output)'}
+          {activeTab === 'tests' && 'Automated AM Verification Suite'}
         </div>
 
         <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-1">
           {(
             [
               { id: 'tx', label: '1. AM Transmitter' },
-              { id: 'sampling', label: '2. Sampling (Branch)' },
+              { id: 'sampling', label: '2. Sampling' },
               { id: 'channel', label: '3. Communication Channel' },
               { id: 'receiver', label: '4. Receiver System' },
-              { id: 'comparison', label: '5. End-to-End Link' },
               { id: 'tests', label: `Test Suite (${testRows.length})` },
             ] as { id: AmPipelineTab; label: string }[]
           ).map((tab) => (
@@ -784,11 +778,22 @@ export function AMModulationLab() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left Controls Sidebar — Strictly Stage-Scoped */}
         <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4">
-          {/* Baseband Input Source Configuration */}
+          {/* Input Message Source Configuration — Exclusively in AM Transmitter */}
+          {activeTab === 'tx' && (
           <div className="space-y-3">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 block">
-              Message Source Configuration
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Input Message
+              </span>
+              <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+                TX Source
+              </span>
+            </div>
+            <InputSourceSelector
+              value={inputSource}
+              onChange={handleSelectInputSource}
+              compact
+            />
 
             {inputSource === 'math' && (
               <div className="space-y-3">
@@ -928,9 +933,43 @@ export function AMModulationLab() {
               />
             )}
           </div>
+          )}
+
+          {activeTab === 'sampling' && (
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
+              <div className="font-semibold text-slate-900">
+                Connected Input: AM Transmitter Output s_tx(t)
+              </div>
+              <div className="font-mono text-[11px] text-slate-600 tabular-nums">
+                Source: {inputSource.toUpperCase()} · fc={fc} Hz · μ_eff={effMu.toFixed(2)} · RMS={e2e.stage1Tx.stats.transmitted.rmsV.toFixed(3)} V
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'channel' && (
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
+              <div className="font-semibold text-slate-900">
+                Connected Input: AM Transmitter Output s_tx(t)
+              </div>
+              <div className="font-mono text-[11px] text-slate-600 tabular-nums">
+                Direct TX → Channel · P_tx={e2e.stage1Tx.stats.transmitted.meanPowerW.toFixed(4)} W · fc={fc} Hz
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'receiver' && (
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
+              <div className="font-semibold text-slate-900">
+                Connected Input: Communication Channel Output r(t)
+              </div>
+              <div className="font-mono text-[11px] text-slate-600 tabular-nums">
+                Channel → RX · P_rx={e2e.stage3Channel.stats.finalOutput.meanPowerW.toFixed(4)} W · g={e2e.stage3Channel.rawChannel.effectiveGain.toFixed(2)}×
+              </div>
+            </div>
+          )}
 
           {/* STAGE 1 SIDEBAR: STRICTLY TRANSMITTER ONLY (ZERO CHANNEL CONTROLS!) */}
-          {(activeTab === 'tx' || activeTab === 'comparison' || activeTab === 'tests') && (
+          {activeTab === 'tx' && (
             <div className="space-y-3 border-t border-slate-100 pt-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -1130,7 +1169,6 @@ export function AMModulationLab() {
             </div>
           )}
 
-          {/* STAGE 2 SIDEBAR: PARALLEL SAMPLING SYSTEM */}
           {activeTab === 'sampling' && (
             <div className="space-y-3 border-t border-slate-100 pt-4">
               <div className="flex items-center justify-between gap-2">
@@ -1549,7 +1587,11 @@ export function AMModulationLab() {
           )}
 
           {/* Active Signal Flow Summary */}
-          <div className="border-t border-slate-100 pt-3 space-y-1.5 text-[11px] text-slate-600">
+          <div
+            className={`space-y-1.5 text-[11px] text-slate-600 ${
+              activeTab === 'tests' ? '' : 'border-t border-slate-100 pt-3'
+            }`}
+          >
             <div className="font-semibold uppercase tracking-wider text-slate-500">
               Signal Flow Architecture Summary
             </div>
@@ -1756,17 +1798,6 @@ export function AMModulationLab() {
             </div>
           )}
 
-          {activeTab === 'comparison' && (
-            <AmEndToEndComparisonPanel
-              config={effectiveConfig}
-              e2e={e2e}
-              inputSource={inputSource}
-              fullAudioResult={fullAudioResult}
-              fullVideoResult={fullVideoResult}
-              selectedFrameIdx={selectedFrameIdx}
-            />
-          )}
-
           {activeTab === 'tests' && (
             <div className="rounded-lg border border-slate-200 bg-white p-5">
               <TestReportPanel
@@ -1783,8 +1814,8 @@ export function AMModulationLab() {
 
       {/* Educational Theory & Guided Pipeline Experiments */}
       <LabEducationalPanel
-        title="Parallel-Branch End-to-End Conventional AM Architecture"
-        summary="Stage 1 modulates the selected input message via Square-Law or Switching AM with zero channel impairments. The transmitter output s_tx(t) drives BOTH branches automatically: Branch A (Parallel Sampling System at user rate fs, which can be tuned or stopped anytime) and Branch B (Communication Channel → Receiver). Changing or stopping the Sampling branch never interrupts or alters the main end-to-end link."
+        title="Connected AM Transmitter, Parallel Sampling, Channel & Receiver Flow"
+        summary="Stage 1 modulates the selected input message via Square-Law or Switching AM with zero channel impairments. The transmitter output s_tx(t) drives BOTH branches automatically: the independent Sampling component (at user rate fs, which can be tuned or stopped anytime) and the Communication Channel → Receiver link. Changing or stopping Sampling never interrupts or alters the channel or receiver."
         equations={[
           {
             label: 'Square-Law vs. Switching TX + RF BPF',
@@ -1869,8 +1900,8 @@ export function AMModulationLab() {
         ]}
         helpSteps={[
           'Select Message Source (Math, Audio, or Video) and configure Stage 1 AM Transmitter (Square-Law or Switching) with zero channel interference.',
-          'Optionally open 2. Sampling (Branch) to explore AM sampling, Nyquist rate, or Stop Sampling—the main TX → Channel → Receiver link never pauses.',
-          'Configure impairments in 3. Communication Channel, inspect Envelope RC or 9-Stage Superhet recovery in 4. Receiver System, and check End-to-End Link waveforms.',
+          'Optionally open 2. Sampling to explore AM sampling, Nyquist rate, or Stop Sampling—the TX → Channel → Receiver link never pauses.',
+          'Configure impairments in 3. Communication Channel and inspect the recovered message m̂(t) in 4. Receiver System (Envelope RC or 9-Stage Superheterodyne).',
         ]}
       />
     </div>
