@@ -127,11 +127,11 @@ export function ChannelControlsCard({
 
   return (
     <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
           Channel Model
         </span>
-        <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+        <div className="inline-flex max-w-full flex-wrap rounded-md border border-slate-200 bg-white p-0.5">
           <button
             type="button"
             onClick={() => onChannelModeChange('ideal')}

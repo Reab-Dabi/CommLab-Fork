@@ -68,13 +68,13 @@ export function CtSignalControls({
         </span>
       </div>
 
-      <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-1">
+      <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1 xl:grid-cols-3">
         {ALL_CT_WAVEFORMS.map((wf) => (
           <button
             key={wf.id}
             type="button"
             onClick={() => onChange({ ...config, signalType: wf.id })}
-            className={`rounded px-1.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+            className={`rounded px-1.5 py-1.5 text-center text-[11px] font-medium leading-tight transition-colors whitespace-normal break-words ${
               config.signalType === wf.id
                 ? 'bg-white text-blue-700 font-semibold shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -87,7 +87,7 @@ export function CtSignalControls({
 
       {t === 'expression' && (
         <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-2.5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-1">
             <span className="text-[11px] font-semibold text-slate-700">
               Custom Expression x(t)
             </span>
@@ -122,7 +122,7 @@ export function CtSignalControls({
         </div>
       )}
 
-      <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 overflow-x-auto whitespace-nowrap">
+      <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-slate-700 break-words">
         {formatCtMessageEquation(config)}
       </div>
 

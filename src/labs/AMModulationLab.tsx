@@ -6,6 +6,7 @@ import {
   AmSamplingStagePanel,
   AmTransmitterStagePanel,
 } from '../components/AmPipelineStagePanels';
+import { AmReceiverComparisonPanel } from '../components/AmReceiverComparisonPanel';
 import { AmSuperhetReceiverPanel } from '../components/AmSuperhetReceiverPanel';
 import { ChannelControlsCard } from '../components/ChannelControlsCard';
 import { ControlSlider } from '../components/ControlSlider';
@@ -1464,11 +1465,12 @@ export function AMModulationLab() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1">
+              <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-1">
                 {(
                   [
                     { id: 'envelope', label: 'Envelope (R·C·Vγ)' },
                     { id: 'superhet', label: '9-Stage Superhet' },
+                    { id: 'comparison', label: 'Comparison' },
                   ] as { id: AmReceiverMethod; label: string }[]
                 ).map((rm) => (
                   <button
@@ -1649,7 +1651,9 @@ export function AMModulationLab() {
 
           {activeTab === 'receiver' && (
             <div className="space-y-5">
-              {e2e.stage4Receiver.method === 'envelope' ? (
+              {e2e.stage4Receiver.method === 'comparison' ? (
+                <AmReceiverComparisonPanel result={e2e.stage4Receiver} />
+              ) : e2e.stage4Receiver.method === 'envelope' ? (
                 <AmEnvelopeReceiverPanel
                   stage1={e2e.stage1Tx}
                   envResult={e2e.stage4Receiver}

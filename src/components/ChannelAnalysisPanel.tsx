@@ -271,23 +271,23 @@ export function ChannelAnalysisPanel({
   return (
     <div className="space-y-4">
       <div className="rounded-lg border border-slate-200 bg-white p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-            <p className="text-xs text-slate-500">
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm font-semibold text-slate-900 break-words">{title}</h3>
+            <p className="text-xs text-slate-500 leading-relaxed break-words">
               Physical propagation model: attenuation/gain, passband filtering, phase shift,
               frequency-selective fading, and multi-source additive noise (Thermal kTB, AWGN, Impulse, Narrowband).
             </p>
           </div>
-          <span className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs font-medium text-slate-700">
+          <span className="shrink-0 whitespace-nowrap rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs font-medium text-slate-700">
             {channelMode === 'ideal' ? 'IDEAL CHANNEL' : 'IMPAIRED CHANNEL'}
           </span>
         </div>
 
-        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
           <div className="rounded border border-slate-200 bg-slate-50/60 p-2.5">
             <div className="text-[11px] font-medium text-slate-500">Signal Power (TX / RX)</div>
-            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums">
+            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums break-words">
               {fmtPower(txPowerW)} → {fmtPower(rxPowerW)}
             </div>
           </div>
@@ -403,19 +403,7 @@ export function ChannelAnalysisPanel({
             }}
           />
         </div>
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
-          <PlotlyChart
-            height={300}
-            data={respData}
-            layout={{
-              title: {
-                text: `Channel Frequency Response |H_ch(f)|${hasFreqSelective ? ' (Freq-Selective Active)' : ''}`,
-              },
-              xaxis: { title: { text: 'Frequency (Hz)' } },
-              yaxis: { title: { text: 'Magnitude Gain |H_ch(f)|' }, rangemode: 'tozero' },
-            }}
-          />
-        </div>
+
         <div className="rounded-lg border border-slate-200 bg-white p-3">
           <PlotlyChart
             height={300}

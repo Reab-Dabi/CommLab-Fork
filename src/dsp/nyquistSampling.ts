@@ -75,7 +75,14 @@ export interface InteractiveDftBin {
   included: boolean;
 }
 
-export type DftFilterPreset = 'all' | 'lowpass' | 'highpass' | 'bandpass' | 'top-k' | 'custom';
+export type DftFilterPreset =
+  | 'all'
+  | 'lowpass'
+  | 'highpass'
+  | 'bandpass'
+  | 'bandstop'
+  | 'top-k'
+  | 'custom';
 
 export interface InteractiveDftConfig {
   preset: DftFilterPreset;
@@ -99,7 +106,9 @@ export interface InteractiveDftResult {
   original: number[];
   reconstructed: number[];
   errorSignal: number[];
+  mse: number;
   rmse: number;
+  maxAbsError: number;
   snrDb: number;
   correlation: number;
   activeBinCount: number;
@@ -730,7 +739,9 @@ export function computeInteractiveDftAnalysis(
       original: [],
       reconstructed: [],
       errorSignal: [],
+      mse: 0,
       rmse: 0,
+      maxAbsError: 0,
       snrDb: 96,
       correlation: 1,
       activeBinCount: 0,
@@ -740,7 +751,7 @@ export function computeInteractiveDftAnalysis(
 
   const span = Math.max(1e-6, tAxis[L - 1] - tAxis[0]);
   const fs = (L - 1) / span;
-  const fftSize = Math.min(2048, Math.max(16, nextPowerOfTwo(L)));
+  const fftSize = Math.max(16, nextPowerOfTwo(L));
   const dfHz = fs / fftSize;
   const halfN = fftSize >> 1;
 
@@ -781,15 +792,20 @@ export function computeInteractiveDftAnalysis(
   const includeBin = new Uint8Array(halfN + 1);
   let activeBinCount = 0;
 
+  const fLow = Math.min(config.lowCutoffHz, config.highCutoffHz);
+  const fHigh = Math.max(config.lowCutoffHz, config.highCutoffHz);
+
   for (let k = 0; k <= halfN; k++) {
     const freqHz = k * dfHz;
     let inc = true;
     if (config.preset === 'lowpass') {
-      inc = freqHz <= config.lowCutoffHz;
+      inc = freqHz <= config.lowCutoffHz + 1e-9;
     } else if (config.preset === 'highpass') {
-      inc = freqHz >= config.lowCutoffHz;
+      inc = freqHz >= config.lowCutoffHz - 1e-9;
     } else if (config.preset === 'bandpass') {
-      inc = freqHz >= config.lowCutoffHz && freqHz <= Math.max(config.lowCutoffHz, config.highCutoffHz);
+      inc = freqHz >= fLow - 1e-9 && freqHz <= fHigh + 1e-9;
+    } else if (config.preset === 'bandstop') {
+      inc = freqHz < fLow - 1e-9 || freqHz > fHigh + 1e-9;
     } else if (config.preset === 'top-k' && topKAllowed) {
       inc = topKAllowed.has(k);
     } else if (config.preset === 'custom') {
@@ -853,15 +869,18 @@ export function computeInteractiveDftAnalysis(
   const errorSignal: number[] = new Array(L);
   let sumSqErr = 0;
   let sumSqOrig = 0;
+  let maxAbsError = 0;
   let sumO = 0;
   let sumR = 0;
 
   for (let i = 0; i < L; i++) {
     const r = i < fftSize ? filtRe[i] : 0;
     reconstructed[i] = r;
-    const e = original[i] - r;
+    const e = r - original[i];
     errorSignal[i] = e;
     sumSqErr += e * e;
+    const absE = Math.abs(e);
+    if (absE > maxAbsError) maxAbsError = absE;
     sumSqOrig += original[i] * original[i];
     sumO += original[i];
     sumR += r;
@@ -879,7 +898,8 @@ export function computeInteractiveDftAnalysis(
     varO += doV * doV;
     varR += drV * drV;
   }
-  const rmse = Math.sqrt(sumSqErr / L);
+  const mse = sumSqErr / L;
+  const rmse = Math.sqrt(mse);
   const snrDb = sumSqErr > 1e-16 && sumSqOrig > 0 ? 10 * Math.log10(sumSqOrig / sumSqErr) : 96;
   const denom = Math.sqrt(varO * varR);
   const correlation = denom > 1e-12 ? cov / denom : 1;
@@ -898,7 +918,9 @@ export function computeInteractiveDftAnalysis(
     original,
     reconstructed,
     errorSignal,
+    mse,
     rmse,
+    maxAbsError,
     snrDb,
     correlation,
     activeBinCount,

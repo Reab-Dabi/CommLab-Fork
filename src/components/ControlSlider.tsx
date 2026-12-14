@@ -30,14 +30,14 @@ export function ControlSlider({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <label
           htmlFor={inputId}
-          className="text-xs font-medium text-slate-700 truncate"
+          className="min-w-0 flex-1 text-xs font-medium leading-snug text-slate-700 break-words"
         >
           {label}
         </label>
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <input
             type="number"
             aria-label={`${label} numeric value`}
@@ -54,7 +54,9 @@ export function ControlSlider({
             }}
             className="w-20 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-right font-mono text-xs font-medium text-slate-900 tabular-nums focus:border-blue-600 focus:bg-white focus:outline-none disabled:opacity-50"
           />
-          <span className="font-mono text-[11px] text-slate-500 w-7 text-left">{unit}</span>
+          <span className="min-w-8 shrink-0 whitespace-nowrap font-mono text-[11px] text-slate-500 text-left">
+            {unit}
+          </span>
         </div>
       </div>
 
@@ -70,15 +72,18 @@ export function ControlSlider({
         className="lab-slider w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
       />
 
-      <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 tabular-nums">
-        <span>
+      <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
+        <span className="whitespace-nowrap">
           {min} {unit}
         </span>
-        {helperText && <span className="font-sans text-slate-500 truncate px-2">{helperText}</span>}
-        <span>
+        <span className="whitespace-nowrap">
           {max} {unit}
         </span>
       </div>
+
+      {helperText && (
+        <p className="text-[11px] leading-snug text-slate-500 break-words">{helperText}</p>
+      )}
     </div>
   );
 }
