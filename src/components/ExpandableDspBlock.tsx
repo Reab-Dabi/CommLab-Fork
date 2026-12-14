@@ -173,38 +173,34 @@ export function ExpandableDspBlock({
         onClick={() => setExpanded((e) => !e)}
         className="w-full flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50 transition-colors"
       >
-        <div className="flex items-start gap-2.5 min-w-0 flex-1">
-          <span className="mt-0.5 shrink-0 text-slate-500">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <span className="mt-0.5 text-slate-500">
             {expanded ? (
               <ChevronDown className="h-4 w-4" />
             ) : (
               <ChevronRight className="h-4 w-4" />
             )}
           </span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="shrink-0 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-800">
+              <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-800">
                 {stepLabel}
               </span>
-              <span className="text-xs font-semibold leading-snug text-slate-900 break-words">
-                {title}
-              </span>
+              <span className="text-xs font-semibold text-slate-900">{title}</span>
             </div>
-            <p className="mt-0.5 text-[11px] leading-snug text-slate-500 break-words">
-              {subtitle}
-            </p>
+            <p className="mt-0.5 text-[11px] text-slate-500">{subtitle}</p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
-          <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-700 whitespace-nowrap">
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
+          <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-700">
             Peak {inputStats.peakV.toFixed(2)}→{outputStats.peakV.toFixed(2)} V
           </span>
-          <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-700 whitespace-nowrap">
+          <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-700">
             P {inputStats.meanPowerW.toFixed(3)}→{outputStats.meanPowerW.toFixed(3)} W
           </span>
           <span
-            className={`rounded px-2 py-0.5 font-semibold whitespace-nowrap ${
+            className={`rounded px-2 py-0.5 font-semibold ${
               gainDb >= 0
                 ? 'bg-emerald-50 text-emerald-700'
                 : 'bg-amber-50 text-amber-800'
@@ -231,7 +227,7 @@ export function ExpandableDspBlock({
                 ))}
               </div>
               {equation && (
-                <span className="max-w-full rounded border border-slate-200 bg-white px-2.5 py-0.5 font-mono text-[11px] leading-snug text-slate-700 break-words">
+                <span className="rounded border border-slate-200 bg-white px-2.5 py-0.5 font-mono text-[11px] text-slate-700">
                   {equation}
                 </span>
               )}
@@ -241,7 +237,7 @@ export function ExpandableDspBlock({
           <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
             <div className="rounded border border-slate-200 bg-white p-2">
               <PlotlyChart
-                height={255}
+                height={230}
                 data={waveData}
                 layout={{
                   title: { text: `${title} — Time-Domain (In vs Out)` },
@@ -253,7 +249,7 @@ export function ExpandableDspBlock({
 
             <div className="rounded border border-slate-200 bg-white p-2">
               <PlotlyChart
-                height={255}
+                height={230}
                 data={specData}
                 layout={{
                   title: { text: `${title} — Magnitude Spectrum (In vs Out)` },

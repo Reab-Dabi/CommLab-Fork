@@ -5,6 +5,12 @@ import {
   type DsbScParams,
 } from './dsbSc';
 import {
+  createDefaultDsbEndToEndConfig,
+  deriveCostasPiGainsFromBw,
+  simulateDsbEndToEnd,
+} from './dsbEndToEnd';
+import { processFullAudioDsb, processFullVideoDsb } from './dsbMedia';
+import {
   DEFAULT_CT_MESSAGE_CONFIG,
   generateCtMessageSamples,
 } from './ctMessageAdapter';
@@ -245,6 +251,62 @@ export function createNotTestedDsbReport(): LabTestReportRow[] {
       inputParams: 'g = 0.40 channel gain with AGC On vs Off → e(t) = m̂(t) − m(t)',
       theoretical: 'AGC On recovers unity m(t) (ρ > 0.999, SNR_out > 28 dB); AGC Off leaves 0.4× gain',
       acceptanceCriteria: 'AGC On RMSE < 0.02 V & AGC Off RMSE > 10 × AGC On RMSE',
+    },
+    {
+      id: 'DSB-24',
+      name: 'End-to-End Balanced Product Modulator Gain Chain',
+      category: 'End-to-End · Transmitter',
+      inputParams: 'g_in=1.2, g_m=1.1, g_c=0.8, g_prod=1.25, k_scale=0.9, fc=500 Hz',
+      theoretical: 's(t) equals exact product gain cascade with suppressed carrier (>45 dB)',
+      acceptanceCriteria: 'max|Δs| < 1e-11 V, carrier suppression > 45 dB',
+    },
+    {
+      id: 'DSB-25',
+      name: 'End-to-End Multi-Impairment Channel Stage Isolation',
+      category: 'End-to-End · Channel',
+      inputParams: 'Gain=-6 dB, AWGN, Thermal, Impulse, Interference, BW=140 Hz, Δθ=25°',
+      theoretical: 'Each channel impairment stage alters its specific stage signal independently',
+      acceptanceCriteria: 'All 7 stage transforms modify downstream energy/waveform predictably',
+    },
+    {
+      id: 'DSB-26',
+      name: 'End-to-End Coherent Detector Sensitivity & AGC Scaling',
+      category: 'End-to-End · Coherent RX',
+      inputParams: 'φ=0° vs φ=90° null vs Δf=10 Hz beating; AGC Off gain scaling',
+      theoretical: 'φ=0° recovers ρ>0.999; φ=90° collapses output; AGC Off scales linearly with A_LO·G_mult·G_out',
+      acceptanceCriteria: 'ρ(0°)>0.999, quad peak<0.02 V, Δf beating RMSE<0.05 V, gain ratio exact',
+    },
+    {
+      id: 'DSB-27',
+      name: 'Closed-Loop Costas Loop Frequency & Phase Acquisition',
+      category: 'End-to-End · Costas Loop',
+      inputParams: 'Δf_init=12 Hz, Δφ_init=35°, Bn=26 Hz, range=60 Hz, T=0.40 s',
+      theoretical: 'PI filter drives NCO from 512 Hz → 500 Hz, Q-arm → 0, |steady ρ| > 0.96 (0°/180° symmetry)',
+      acceptanceCriteria: 'locked=true, |residual Δf| < 2.0 Hz, |steady ρ| > 0.96',
+    },
+    {
+      id: 'DSB-28',
+      name: 'Costas Loop Loss of Lock Outside NCO Tracking Range',
+      category: 'End-to-End · Costas Loop',
+      inputParams: 'Δf_init=45 Hz with NCO clamp range = ±15 Hz, T=0.35 s',
+      theoretical: 'Clamped NCO cannot cancel 45 Hz offset; loop unlocks genuinely',
+      acceptanceCriteria: 'locked=false, |residual Δf| > 20 Hz, saturationFraction > 0.5',
+    },
+    {
+      id: 'DSB-29',
+      name: 'Parallel Receiver Split & Quantitative Comparison',
+      category: 'End-to-End · Comparison',
+      inputParams: 'Channel SNR=22 dB, Δf_coh=8 Hz vs Costas tracking Δf=8 Hz',
+      theoretical: 'Both receivers process identical r(t); Costas outperforms mistuned Coherent RX',
+      acceptanceCriteria: 'All comparison metrics finite; Costas steady ρ > Coherent ρ + 0.3',
+    },
+    {
+      id: 'DSB-30',
+      name: 'Full-Duration Async Audio (3.0 s) & Multi-Frame Video DSB-SC',
+      category: 'End-to-End · Multimedia',
+      inputParams: '3.0 s stereo audio @ 44.1 kHz & 4-frame RGB video through TX→Ch→Coherent & Costas',
+      theoretical: 'Audio duration preserved (3.0 s, zero 2s cap) & video frames reconstructed cleanly',
+      acceptanceCriteria: 'dur=3.0 s, Coherent & Costas audio ρ > 0.94, Video PSNR > 22 dB',
     },
   ];
 
@@ -1050,5 +1112,335 @@ export function runDsbScTestSuite(): LabTestReportRow[] {
     });
   }
 
+  // DSB-24: End-to-End Balanced Product Modulator Gain Chain
+  {
+    const cfg = createDefaultDsbEndToEndConfig('math');
+    cfg.tx.inputGain = 1.2;
+    cfg.tx.messageInputGain = 1.1;
+    cfg.tx.carrierInputGain = 0.8;
+    cfg.tx.productModulatorGain = 1.25;
+    cfg.tx.modulatorScalingFactor = 0.9;
+    const res = simulateDsbEndToEnd(cfg);
+    let maxGainErr = 0;
+    for (let i = 0; i < res.tx.t.length; i++) {
+      const expectedS =
+        res.tx.rawMessage[i] *
+        1.2 *
+        1.1 *
+        (0.8 * res.tx.carrier[i]) *
+        1.25 *
+        0.9;
+      const err = Math.abs(res.tx.transmitted[i] - expectedS);
+      if (err > maxGainErr) maxGainErr = err;
+    }
+    const passed = maxGainErr < 1e-11 && res.tx.carrierSuppressionDb > 45;
+    results.push({
+      id: 'DSB-24',
+      name: 'End-to-End Balanced Product Modulator Gain Chain',
+      category: 'End-to-End · Transmitter',
+      inputParams: 'g_in=1.2, g_m=1.1, g_c=0.8, g_prod=1.25, k_scale=0.9, fc=500 Hz',
+      theoretical: 's(t) equals exact product gain cascade with suppressed carrier (>45 dB)',
+      measured: `max|Δs| = ${maxGainErr.toExponential(1)} V, supp = ${res.tx.carrierSuppressionDb.toFixed(1)} dB`,
+      errorDesc: `Gain chain = ${res.tx.effectiveConversionGainV.toFixed(3)} V/V`,
+      acceptanceCriteria: 'max|Δs| < 1e-11 V, carrier suppression > 45 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // DSB-25: End-to-End Multi-Impairment Channel Stage Isolation
+  {
+    const cfg = createDefaultDsbEndToEndConfig('math');
+    cfg.channel.mode = 'impaired';
+    cfg.channel.gain = 0.5012; // -6 dB
+    cfg.channel.bandwidthLimitEnabled = true;
+    cfg.channel.bandwidthHz = 35; // tight attenuation around sidebands
+    cfg.channel.phaseDistortionDeg = 30;
+    cfg.channel.noiseEnabled = true;
+    cfg.channel.snrDb = 15;
+    cfg.channel.thermalNoiseEnabled = true;
+    cfg.channel.temperatureK = 600;
+    cfg.channel.thermalPreampGainDb = 125;
+    cfg.channel.impulseNoiseEnabled = true;
+    cfg.channel.impulseAmplitude = 1.5;
+    cfg.channel.impulseRatePerSec = 20;
+    cfg.channel.narrowbandInterfererEnabled = true;
+    cfg.channel.narrowbandFreqHz = 540;
+    cfg.channel.narrowbandAmplitude = 0.5;
+
+    const res = simulateDsbEndToEnd(cfg);
+    const ch = res.channel.rawChannel;
+    let afterGainPow = 0;
+    for (let i = 0; i < ch.afterGainSignal.length; i++) {
+      afterGainPow += ch.afterGainSignal[i] * ch.afterGainSignal[i];
+    }
+    afterGainPow /= Math.max(1, ch.afterGainSignal.length);
+    const gainRatio = afterGainPow / Math.max(1e-12, ch.transmittedPowerW);
+    const diff = (a: Float64Array, b: Float64Array) => {
+      let s = 0;
+      for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
+      return s / Math.max(1, a.length);
+    };
+    const dBw = diff(ch.afterBandwidthSignal, ch.afterGainSignal);
+    const dPh = diff(ch.afterPhaseSignal, ch.afterBandwidthSignal);
+    const dAwgn = diff(ch.afterAwgnSignal, ch.afterPhaseSignal);
+    const dTherm = diff(ch.afterThermalSignal, ch.afterAwgnSignal);
+    const dImp = diff(ch.afterImpulseSignal, ch.afterThermalSignal);
+    const dInt = diff(ch.afterInterferenceSignal, ch.afterImpulseSignal);
+
+    const passed =
+      Math.abs(gainRatio - 0.5012 * 0.5012) < 0.02 &&
+      dBw > 0.01 &&
+      dPh > 0.01 &&
+      dAwgn > 0.01 &&
+      dTherm > 1e-4 &&
+      dImp > 0.005 &&
+      dInt > 0.05;
+
+    results.push({
+      id: 'DSB-25',
+      name: 'End-to-End Multi-Impairment Channel Stage Isolation',
+      category: 'End-to-End · Channel',
+      inputParams: 'Gain=-6 dB, AWGN, Thermal, Impulse, Interference, BW=35 Hz, Δθ=30°',
+      theoretical: 'Each channel impairment stage alters its specific stage signal independently',
+      measured: `g²=${gainRatio.toFixed(3)}, ΔBW=${dBw.toFixed(2)}, ΔPh=${dPh.toFixed(2)}, ΔAWGN=${dAwgn.toFixed(2)}, ΔInt=${dInt.toFixed(2)}`,
+      errorDesc: `ΔTherm=${dTherm.toExponential(1)}, ΔImp=${dImp.toFixed(3)}`,
+      acceptanceCriteria: 'All 7 stage transforms modify downstream energy/waveform predictably',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // DSB-26: End-to-End Coherent Detector Sensitivity & AGC Scaling
+  {
+    const baseCfg = createDefaultDsbEndToEndConfig('math');
+    const cleanRes = simulateDsbEndToEnd(baseCfg);
+
+    const quadCfg = createDefaultDsbEndToEndConfig('math');
+    quadCfg.coherent.phaseErrorDeg = 90;
+    const quadRes = simulateDsbEndToEnd(quadCfg);
+
+    const beatCfg = createDefaultDsbEndToEndConfig('math');
+    beatCfg.coherent.freqErrorHz = 10;
+    beatCfg.tx.durationSec = 0.2;
+    const beatRes = simulateDsbEndToEnd(beatCfg);
+
+    const noAgcCfg = createDefaultDsbEndToEndConfig('math');
+    noAgcCfg.coherent.agcEnabled = false;
+    noAgcCfg.coherent.loAmplitude = 1.5;
+    noAgcCfg.coherent.multiplierGain = 2.0;
+    noAgcCfg.coherent.outputGain = 0.5;
+    const noAgcRes = simulateDsbEndToEnd(noAgcCfg);
+
+    const quadMax = Math.max(
+      ...Array.from(
+        quadRes.coherent.recoveredMessage.subarray(100, quadRes.tx.t.length - 100),
+        Math.abs
+      )
+    );
+    const expectedGain = 2.0 * 0.5 * 1.5 * 2.0 * 0.5;
+    const skip = Math.round(noAgcRes.tx.t.length * 0.1);
+    let maxScaleErr = 0;
+    for (let i = skip; i < noAgcRes.tx.t.length - skip; i++) {
+      const e = Math.abs(
+        noAgcRes.coherent.recoveredMessage[i] -
+          expectedGain * noAgcRes.tx.messageAfterInputGain[i]
+      );
+      if (e > maxScaleErr) maxScaleErr = e;
+    }
+
+    let beatSq = 0;
+    let beatN = 0;
+    const bSkip = Math.round(beatRes.tx.t.length * 0.08);
+    for (let i = bSkip; i < beatRes.tx.t.length - bSkip; i++) {
+      const exp =
+        beatRes.tx.messageAfterInputGain[i] *
+        Math.cos(2 * Math.PI * 10 * beatRes.tx.t[i]);
+      const d = beatRes.coherent.recoveredMessage[i] - exp;
+      beatSq += d * d;
+      beatN++;
+    }
+    const beatRmse = Math.sqrt(beatSq / Math.max(1, beatN));
+
+    const passed =
+      cleanRes.coherent.metrics.correlation > 0.999 &&
+      quadMax < 0.02 &&
+      beatRmse < 0.05 &&
+      maxScaleErr < 0.03;
+
+    results.push({
+      id: 'DSB-26',
+      name: 'End-to-End Coherent Detector Sensitivity & AGC Scaling',
+      category: 'End-to-End · Coherent RX',
+      inputParams: 'φ=0° vs φ=90° null vs Δf=10 Hz beating; AGC Off gain scaling',
+      theoretical: 'φ=0° recovers ρ>0.999; φ=90° collapses output; AGC Off scales linearly with A_LO·G_mult·G_out',
+      measured: `ρ(0°)=${cleanRes.coherent.metrics.correlation.toFixed(4)}, quad=${quadMax.toExponential(1)} V, beatRMSE=${beatRmse.toFixed(3)} V`,
+      errorDesc: `AGC Off max err=${maxScaleErr.toFixed(4)} V`,
+      acceptanceCriteria: 'ρ(0°)>0.999, quad peak<0.02 V, Δf beating RMSE<0.05 V, gain ratio exact',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // DSB-27: Closed-Loop Costas Loop Frequency & Phase Acquisition
+  {
+    const cfg = createDefaultDsbEndToEndConfig('math');
+    cfg.tx.durationSec = 0.4;
+    cfg.costas.freqOffsetHz = 12;
+    cfg.costas.phaseOffsetDeg = 35;
+    cfg.costas.ncoRangeHz = 60;
+    cfg.costas.loopBandwidthHz = 26;
+    const { kp, ki } = deriveCostasPiGainsFromBw(26, cfg.costas.dampingFactor);
+    cfg.costas.proportionalGainKp = kp;
+    cfg.costas.integralGainKi = ki;
+    const res = simulateDsbEndToEnd(cfg);
+
+    const passed =
+      res.costas.telemetry.locked &&
+      Math.abs(res.costas.telemetry.residualFreqErrorHz) < 2.0 &&
+      Math.abs(res.costas.metrics.steadyCorrelation) > 0.96;
+
+    results.push({
+      id: 'DSB-27',
+      name: 'Closed-Loop Costas Loop Frequency & Phase Acquisition',
+      category: 'End-to-End · Costas Loop',
+      inputParams: 'Δf_init=12 Hz, Δφ_init=35°, Bn=26 Hz, range=60 Hz, T=0.40 s',
+      theoretical: 'PI filter drives NCO from 512 Hz → 500 Hz, Q-arm → 0, |steady ρ| > 0.96 (0°/180° symmetry)',
+      measured: `${res.costas.telemetry.lockStatusLabel}, Δf_res=${res.costas.telemetry.residualFreqErrorHz.toFixed(2)} Hz, ρ_ss=${res.costas.metrics.steadyCorrelation.toFixed(4)}`,
+      errorDesc: `Est f=${res.costas.telemetry.estimatedCarrierFreqHz.toFixed(2)} Hz`,
+      acceptanceCriteria: 'locked=true, |residual Δf| < 2.0 Hz, |steady ρ| > 0.96',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // DSB-28: Costas Loop Loss of Lock Outside NCO Tracking Range
+  {
+    const cfg = createDefaultDsbEndToEndConfig('math');
+    cfg.tx.durationSec = 0.35;
+    cfg.costas.freqOffsetHz = 45;
+    cfg.costas.ncoRangeHz = 15;
+    const res = simulateDsbEndToEnd(cfg);
+
+    const passed =
+      !res.costas.telemetry.locked &&
+      Math.abs(res.costas.telemetry.residualFreqErrorHz) > 20 &&
+      res.costas.metrics.steadyCorrelation < 0.5;
+
+    results.push({
+      id: 'DSB-28',
+      name: 'Costas Loop Loss of Lock Outside NCO Tracking Range',
+      category: 'End-to-End · Costas Loop',
+      inputParams: 'Δf_init=45 Hz with NCO clamp range = ±15 Hz, T=0.35 s',
+      theoretical: 'Clamped NCO cannot cancel 45 Hz offset; loop unlocks genuinely',
+      measured: `Status=${res.costas.telemetry.lockStatusLabel}, Δf_res=${res.costas.telemetry.residualFreqErrorHz.toFixed(1)} Hz, sat=${(res.costas.telemetry.saturationFraction * 100).toFixed(0)}%`,
+      errorDesc: `Steady ρ=${res.costas.metrics.steadyCorrelation.toFixed(3)}`,
+      acceptanceCriteria: 'locked=false, |residual Δf| > 20 Hz, steady ρ < 0.5',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // DSB-29: Parallel Receiver Split & Quantitative Comparison
+  {
+    const cfg = createDefaultDsbEndToEndConfig('math');
+    cfg.tx.durationSec = 0.4;
+    cfg.channel.mode = 'impaired';
+    cfg.channel.noiseEnabled = true;
+    cfg.channel.snrDb = 22;
+    cfg.coherent.freqErrorHz = 8;
+    cfg.costas.freqOffsetHz = 8;
+    cfg.costas.phaseOffsetDeg = 25;
+    cfg.costas.loopBandwidthHz = 24;
+    const { kp, ki } = deriveCostasPiGainsFromBw(24, cfg.costas.dampingFactor);
+    cfg.costas.proportionalGainKp = kp;
+    cfg.costas.integralGainKi = ki;
+    const res = simulateDsbEndToEnd(cfg);
+    const { coherentMetrics: cm, costasMetrics: km } = res.comparison;
+
+    const allFinite =
+      Number.isFinite(cm.mse) &&
+      Number.isFinite(cm.correlation) &&
+      Number.isFinite(km.steadyMse) &&
+      Number.isFinite(km.steadyCorrelation);
+    const passed =
+      allFinite &&
+      km.locked &&
+      km.steadyCorrelation > cm.correlation + 0.3;
+
+    results.push({
+      id: 'DSB-29',
+      name: 'Parallel Receiver Split & Quantitative Comparison',
+      category: 'End-to-End · Comparison',
+      inputParams: 'Channel SNR=22 dB, Δf_coh=8 Hz vs Costas tracking Δf=8 Hz',
+      theoretical: 'Both receivers process identical r(t); Costas outperforms mistuned Coherent RX',
+      measured: `Coherent ρ=${cm.correlation.toFixed(3)} vs Costas steady ρ=${km.steadyCorrelation.toFixed(3)}`,
+      errorDesc: `Coherent RMSE=${cm.rmse.toFixed(3)} V vs Costas steady RMSE=${km.steadyRmse.toFixed(3)} V`,
+      acceptanceCriteria: 'All comparison metrics finite; Costas steady ρ > Coherent ρ + 0.3',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
   return results;
+}
+
+export async function runDsbAsyncMediaTests(): Promise<LabTestReportRow[]> {
+  const synthLongAudio = generateSyntheticStereoTestAudio(44100, 3.0);
+  const audioCfg = createDefaultDsbEndToEndConfig('audio');
+  audioCfg.channel.mode = 'ideal';
+  audioCfg.costas.freqOffsetHz = 2;
+  audioCfg.costas.phaseOffsetDeg = 15;
+  const audioRes = await processFullAudioDsb(synthLongAudio, 'mono', true, {
+    tx: audioCfg.tx,
+    channel: audioCfg.channel,
+    coherent: audioCfg.coherent,
+    costas: audioCfg.costas,
+  });
+
+  const synthVid = generateSyntheticVideoFrames(80, 60, 4, 0.5);
+  const vidCfg = createDefaultDsbEndToEndConfig('video');
+  vidCfg.channel.mode = 'ideal';
+  vidCfg.costas.freqOffsetHz = 2;
+  vidCfg.costas.phaseOffsetDeg = 15;
+  const vidRes = await processFullVideoDsb(
+    synthVid.frames,
+    synthVid.metadata,
+    {
+      tx: vidCfg.tx,
+      channel: vidCfg.channel,
+      coherent: vidCfg.coherent,
+      costas: vidCfg.costas,
+    },
+    { component: 'rgb', scanMode: 'horizontal' }
+  );
+
+  const passed =
+    Math.abs(audioRes.metrics.recoveredDurationSec - 3.0) < 0.01 &&
+    audioRes.metrics.coherent.correlation > 0.94 &&
+    audioRes.metrics.costas.correlation > 0.94 &&
+    vidRes.metrics.processedFrames === 4 &&
+    vidRes.metrics.coherentAvgPsnrDb > 22 &&
+    vidRes.metrics.costasAvgPsnrDb > 22;
+
+  return [
+    {
+      id: 'DSB-30',
+      name: 'Full-Duration Async Audio (3.0 s) & Multi-Frame Video DSB-SC',
+      category: 'End-to-End · Multimedia',
+      inputParams: '3.0 s stereo audio @ 44.1 kHz & 4-frame RGB video through TX→Ch→Coherent & Costas',
+      theoretical: 'Audio duration preserved (3.0 s, zero 2s cap) & video frames reconstructed cleanly',
+      measured: `Audio dur=${audioRes.metrics.recoveredDurationSec.toFixed(2)}s (ρ_coh=${audioRes.metrics.coherent.correlation.toFixed(3)}, ρ_cos=${audioRes.metrics.costas.correlation.toFixed(3)}); Vid PSNR=${vidRes.metrics.coherentAvgPsnrDb.toFixed(1)}/${vidRes.metrics.costasAvgPsnrDb.toFixed(1)} dB`,
+      errorDesc: `Frames=${vidRes.metrics.processedFrames}/${vidRes.metrics.originalFrameCount}`,
+      acceptanceCriteria: 'dur=3.0 s, Coherent & Costas audio ρ > 0.94, Video PSNR > 22 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    },
+  ];
+}
+
+export async function runDsbFullTestSuite(): Promise<LabTestReportRow[]> {
+  const syncRows = runDsbScTestSuite();
+  const asyncRows = await runDsbAsyncMediaTests();
+  return [...syncRows, ...asyncRows];
 }

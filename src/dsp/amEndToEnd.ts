@@ -22,7 +22,7 @@ import {
 import type { SpectrumResult } from './types';
 
 export type AmModulatorMethod = 'square-law' | 'switching';
-export type AmReceiverMethod = 'envelope' | 'superhet' | 'comparison';
+export type AmReceiverMethod = 'envelope' | 'superhet';
 export type AmSamplingMode = 'instantaneous' | 'sample-and-hold';
 export type AmSamplingStatus = 'adequate' | 'critical' | 'aliasing' | 'stopped';
 export type MathMessageWaveform = 'sinusoid' | 'triangle' | 'square';
@@ -237,27 +237,9 @@ export interface AmSuperhetReceiverStageResult {
   superhet: SuperhetSimulationResult;
 }
 
-export interface ReceiverPerformanceStats {
-  mse: number;
-  rmse: number;
-  outputSnrDb: number;
-  correlation: number;
-  peakError: number;
-  processingDurationMs: number;
-}
-
-export interface AmComparisonReceiverStageResult {
-  method: 'comparison';
-  envelope: AmEnvelopeReceiverStageResult;
-  superhet: AmSuperhetReceiverStageResult;
-  envelopePerf: ReceiverPerformanceStats;
-  superhetPerf: ReceiverPerformanceStats;
-}
-
 export type AmReceiverStageResult =
   | AmEnvelopeReceiverStageResult
-  | AmSuperhetReceiverStageResult
-  | AmComparisonReceiverStageResult;
+  | AmSuperhetReceiverStageResult;
 
 export interface AmReceiverLinkMetadata {
   fsInternal: number;
@@ -1429,17 +1411,6 @@ export function runAmSuperhetReceiverOnStage3(
     }
     ifAmpOut[i] = v;
   }
-  const ifAmpStatsRaw = computeSignalStats(ifAmpOut);
-  // AGC feedback/feedforward loop regulates IF amplifier gain so detector drive stays within ~2.0 to 3.0 V peak:
-  const ifAgcScale =
-    superhetParams.agcEnabled && ifAmpStatsRaw.rmsV > 1e-6
-      ? Math.min(50, Math.max(0.02, (meta.nominalTxRmsV * 1.5) / ifAmpStatsRaw.rmsV))
-      : 1.0;
-  if (superhetParams.agcEnabled && ifAgcScale !== 1.0) {
-    for (let i = 0; i < N; i++) {
-      ifAmpOut[i] *= ifAgcScale;
-    }
-  }
   const ifAmpStats = computeSignalStats(ifAmpOut);
   const ifAmpOutputPowerW = ifAmpStats.meanPowerW;
 
@@ -1451,12 +1422,8 @@ export function runAmSuperhetReceiverOnStage3(
       : 1 / Math.max(1e-4, totalNominalRxGain);
 
   // Stage 7 & 8: Detector + Baseband LPF (AC-coupled recovery from IF output only)
-  // Ensure the LPF cutoff never attenuates the message bandwidth W:
-  const msgBwHz = Math.max(5, meta.messageBandwidthHz);
-  const minRequiredCutoff = Math.max(15, msgBwHz * 1.25);
-  const maxAllowedCutoff = Math.max(minRequiredCutoff, Math.min(ifTargetFreqHz * 0.85, 0.45 * fs));
-  const userCutoff = Math.max(5, superhetParams.basebandLpfCutoffHz);
-  const ifDetCutoff = Math.max(minRequiredCutoff, Math.min(maxAllowedCutoff, userCutoff));
+  const safeLpfHz = Math.min(0.42 * fs, Math.max(5, superhetParams.basebandLpfCutoffHz));
+  const ifDetCutoff = Math.min(Math.max(10, ifTargetFreqHz * 0.72), safeLpfHz);
   const lpfOrder = Math.max(1, Math.min(8, Math.round(superhetParams.basebandLpfOrder ?? 4)));
   const lpfType: SuperhetFilterType = superhetParams.basebandLpfType ?? 'butterworth';
 
@@ -1469,10 +1436,7 @@ export function runAmSuperhetReceiverOnStage3(
 
   const effAc = Math.max(0.05, meta.effectiveCarrierAmpV);
   const effMu = Math.max(0.05, meta.effectiveModIndex);
-  let scaleFactor = meta.messageAmplitudeV / (effAc * effMu);
-  if (!Number.isFinite(scaleFactor) || scaleFactor <= 0.01 || scaleFactor > 100) {
-    scaleFactor = meta.messageAmplitudeV > 0 ? meta.messageAmplitudeV : 1.0;
-  }
+  const scaleFactor = meta.messageAmplitudeV / (effAc * effMu);
 
   const detectorOut = new Float64Array(N);
   const lpfOut = new Float64Array(N);
@@ -1519,7 +1483,7 @@ export function runAmSuperhetReceiverOnStage3(
   } else {
     detectorUsed = 'Coherent IF Product Detector + LPF';
     for (let i = 0; i < N; i++) {
-      const thIf = 2 * Math.PI * ifActualFreqHz * tGrid[i] + loPhaseEffectRad;
+      const thIf = 2 * Math.PI * ifTargetFreqHz * tGrid[i] + loPhaseEffectRad;
       detectorOut[i] = ifAmpOut[i] * 2 * Math.cos(thIf) * agcFactor;
     }
     const lp = runStage8Lpf(detectorOut, ifDetCutoff);
@@ -1975,61 +1939,20 @@ export function simulateAmEndToEnd(
 
   // Stage 4: Receiver System processes Stage 3 output strictly (never reads original message)
   const rxMeta = buildReceiverMetadataFromTx(stage1Tx, config.tx);
-  let stage4Receiver: AmReceiverStageResult;
-  let recoveredMessage: Float64Array;
-  let rxMethodLabel = '';
+  const stage4Receiver: AmReceiverStageResult =
+    config.receiver.method === 'envelope'
+      ? runAmEnvelopeDetectorStage(stage3Channel, rxMeta, config.receiver.envelope)
+      : runAmSuperhetReceiverOnStage3(stage3Channel, rxMeta, config.receiver.superhet, {
+          message: stage1Tx.message,
+          transmitted: stage1Tx.transmitted,
+          messageSpectrum: stage1Tx.spectra.message,
+          txSpectrum: stage1Tx.spectra.transmitted,
+        });
 
-  if (config.receiver.method === 'comparison') {
-    const tEnv0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const envStage = runAmEnvelopeDetectorStage(stage3Channel, rxMeta, config.receiver.envelope);
-    const tEnv1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-
-    const tSh0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const shStage = runAmSuperhetReceiverOnStage3(stage3Channel, rxMeta, config.receiver.superhet, {
-      message: stage1Tx.message,
-      transmitted: stage1Tx.transmitted,
-      messageSpectrum: stage1Tx.spectra.message,
-      txSpectrum: stage1Tx.spectra.transmitted,
-    });
-    const tSh1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-
-    const envPerf = computePerformanceComparison(stage1Tx.message, envStage.recoveredMessage, 0.05);
-    const shPerf = computePerformanceComparison(
-      stage1Tx.message,
-      Float64Array.from(shStage.superhet.recoveredOutput),
-      0.05
-    );
-
-    stage4Receiver = {
-      method: 'comparison',
-      envelope: envStage,
-      superhet: shStage,
-      envelopePerf: {
-        ...envPerf,
-        processingDurationMs: Math.max(0.1, tEnv1 - tEnv0),
-      },
-      superhetPerf: {
-        ...shPerf,
-        processingDurationMs: Math.max(0.1, tSh1 - tSh0),
-      },
-    };
-    recoveredMessage = Float64Array.from(shStage.superhet.recoveredOutput);
-    rxMethodLabel = 'Parallel Comparison: Envelope Detector vs. 9-Stage Superheterodyne';
-  } else if (config.receiver.method === 'envelope') {
-    const envStage = runAmEnvelopeDetectorStage(stage3Channel, rxMeta, config.receiver.envelope);
-    stage4Receiver = envStage;
-    recoveredMessage = envStage.recoveredMessage;
-    rxMethodLabel = `Envelope Detector (R=${config.receiver.envelope.rOhms}Ω, C=${config.receiver.envelope.cMicroFarads}µF, Vγ=${config.receiver.envelope.diodeThresholdV.toFixed(2)}V)`;
-  } else {
-    const shStage = runAmSuperhetReceiverOnStage3(stage3Channel, rxMeta, config.receiver.superhet, {
-      message: stage1Tx.message,
-      transmitted: stage1Tx.transmitted,
-      messageSpectrum: stage1Tx.spectra.message,
-      txSpectrum: stage1Tx.spectra.transmitted,
-    });
-    stage4Receiver = shStage;
-    recoveredMessage = Float64Array.from(shStage.superhet.recoveredOutput);
-  }
+  const recoveredMessage =
+    stage4Receiver.method === 'envelope'
+      ? stage4Receiver.recoveredMessage
+      : Float64Array.from(stage4Receiver.superhet.recoveredOutput);
 
   const N = stage1Tx.message.length;
   const errorWaveform = new Float64Array(N);
@@ -2059,6 +1982,11 @@ export function simulateAmEndToEnd(
     config.tx.method === 'square-law'
       ? 'Square-Law Modulator + RF BPF'
       : `Switching Modulator (D=${(config.tx.switchingDutyCycle * 100).toFixed(0)}%) + RF BPF`;
+
+  const rxMethodLabel =
+    stage4Receiver.method === 'envelope'
+      ? `Envelope Detector (R=${config.receiver.envelope.rOhms}Ω, C=${config.receiver.envelope.cMicroFarads}µF, Vγ=${config.receiver.envelope.diodeThresholdV.toFixed(2)}V)`
+      : `9-Stage Superheterodyne (${stage4Receiver.superhet.metrics.detectorUsed})`;
 
   return {
     stage1Tx,

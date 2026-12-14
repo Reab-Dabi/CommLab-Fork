@@ -227,7 +227,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             Analog Communication Laboratories
           </h2>
           <p className="text-xs text-slate-500">
-            All seven modules are active and verified, supporting built-in mathematical signals,
+            All six laboratories are active and verified, supporting built-in mathematical signals,
             real Web Audio clips, and HTML5/Canvas video frame extraction.
           </p>
         </div>

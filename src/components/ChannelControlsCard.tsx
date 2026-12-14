@@ -6,6 +6,7 @@ export interface ChannelControlsCardProps {
   onChannelModeChange: (mode: ChannelMode) => void;
   channelGain: number;
   onChannelGainChange: (gain: number) => void;
+  showGainDbControl?: boolean;
   noiseEnabled: boolean;
   onNoiseEnabledChange: (enabled: boolean) => void;
   channelSnrDb: number;
@@ -67,6 +68,7 @@ export function ChannelControlsCard({
   onChannelModeChange,
   channelGain,
   onChannelGainChange,
+  showGainDbControl = false,
   noiseEnabled,
   onNoiseEnabledChange,
   channelSnrDb,
@@ -127,11 +129,11 @@ export function ChannelControlsCard({
 
   return (
     <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
           Channel Model
         </span>
-        <div className="inline-flex max-w-full flex-wrap rounded-md border border-slate-200 bg-white p-0.5">
+        <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
           <button
             type="button"
             onClick={() => onChannelModeChange('ideal')}
@@ -164,17 +166,31 @@ export function ChannelControlsCard({
         </p>
       ) : (
         <div className="space-y-3">
-          <ControlSlider
-            label="Channel Gain / Attenuation (g)"
-            value={channelGain}
-            min={0.05}
-            max={2.0}
-            step={0.05}
-            unit="V/V"
-            decimals={2}
-            helperText={channelGain < 1 ? 'Attenuation' : channelGain > 1 ? 'Amplification' : 'Unity'}
-            onChange={onChannelGainChange}
-          />
+          {showGainDbControl ? (
+            <ControlSlider
+              label="Channel Gain / Attenuation (dB)"
+              value={Number((20 * Math.log10(Math.max(0.05, channelGain))).toFixed(1))}
+              min={-26}
+              max={6}
+              step={0.5}
+              unit="dB"
+              decimals={1}
+              helperText={`Linear g = ${channelGain.toFixed(3)} V/V (${channelGain < 0.99 ? 'Attenuation' : channelGain > 1.01 ? 'Amplification' : 'Unity'})`}
+              onChange={(db) => onChannelGainChange(Number(Math.pow(10, db / 20).toFixed(4)))}
+            />
+          ) : (
+            <ControlSlider
+              label="Channel Gain / Attenuation (g)"
+              value={channelGain}
+              min={0.05}
+              max={2.0}
+              step={0.05}
+              unit="V/V"
+              decimals={2}
+              helperText={channelGain < 1 ? 'Attenuation' : channelGain > 1 ? 'Amplification' : 'Unity'}
+              onChange={onChannelGainChange}
+            />
+          )}
 
           {/* AWGN */}
           <div className="space-y-2 border-t border-slate-200 pt-2.5">

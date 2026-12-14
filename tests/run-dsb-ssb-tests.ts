@@ -1,7 +1,7 @@
-import { runDsbScTestSuite } from '../src/dsp/dsbScTests';
+import { runDsbFullTestSuite } from '../src/dsp/dsbScTests';
 import { runSsbScTestSuite } from '../src/dsp/ssbScTests';
 
-const dsbResults = runDsbScTestSuite();
+const dsbResults = await runDsbFullTestSuite();
 const ssbResults = runSsbScTestSuite();
 const all = [...dsbResults, ...ssbResults];
 let failures = 0;
